@@ -1,3 +1,5 @@
+import { topologyPhysicalKo } from "./messages/topology-physical";
+import { rackImportKo } from "./messages/rack-import";
 // Literal English keys are used for new console copy; existing dotted keys remain supported.
 export const consoleKo: Record<string, string> = {
   "No connections are available within your device scope.": "접근 가능한 장비 범위에 연결 정보가 없습니다.",
@@ -163,3 +165,5 @@ Object.assign(consoleEn, {
   "rackUnit.device": "Device", "rackUnit.patch_panel": "Patch panel", "rackUnit.pdu": "PDU", "rackUnit.blank": "Blanking panel", "rackUnit.other": "Other",
   "rackFace.front": "Front", "rackFace.rear": "Rear", "rackFace.both": "Both",
 });
+
+Object.assign(consoleKo, topologyPhysicalKo, rackImportKo);

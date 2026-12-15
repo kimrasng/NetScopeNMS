@@ -22,7 +22,8 @@ export function consoleRoute(pathname: string, siteName: string, t: (key: string
     tables.includes(root) && pathname === href ? "table" : "default";
   const breadcrumbs = [{ text: siteName, href: "/dashboard" }, { text: t(routes[root] ?? root), href }];
   if (pathname !== href) {
-    if (parts[1] !== "create" && parts[0] !== "settings") breadcrumbs.push({ text: t("Details"), href: `/${root}/${parts[1]}` });
+    if (pathname === "/racks/import") breadcrumbs.push({ text: t("Import CSV"), href: pathname });
+    else if (parts[1] !== "create" && parts[0] !== "settings") breadcrumbs.push({ text: t("Details"), href: `/${root}/${parts[1]}` });
     if (form) breadcrumbs.push({ text: t(pathname.endsWith("/edit") ? "common.edit" : "common.create"), href: pathname });
   }
   return { contentType, breadcrumbs, activeHref: href, form };
