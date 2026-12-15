@@ -63,7 +63,7 @@ export default function RacksPage() {
     finally { setBusy(false); }
   };
 
-  return <ContentLayout header={<Header variant="h1" description={t("Track where equipment sits in each rack and how it is cabled.")} actions={manage && <Button variant="primary" onClick={() => open(emptyForm)}>{t("Create rack")}</Button>}>{t("Racks")}</Header>}><SpaceBetween size="m">
+  return <ContentLayout header={<Header variant="h1" description={t("Track where equipment sits in each rack and how it is cabled.")} actions={manage && <SpaceBetween direction="horizontal" size="xs"><Button onClick={() => router.push("/racks/import")}>{t("Import CSV")}</Button><Button variant="primary" onClick={() => open(emptyForm)}>{t("Create rack")}</Button></SpaceBetween>}>{t("Racks")}</Header>}><SpaceBetween size="m">
     {error && <Alert type="error">{error}</Alert>}
     <Table {...collectionProps} loading={loading} items={items} filter={<TextFilter {...filterProps} filteringPlaceholder={t("Find racks")} />}
       columnDefinitions={[
