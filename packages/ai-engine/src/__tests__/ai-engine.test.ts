@@ -302,6 +302,25 @@ describe("AIEngine", () => {
     });
   });
 
+  describe("generateRCA physical context", () => {
+    const reply = { ok: true, json: async () => ({ choices: [{ message: { content: '{"rootCause":"x","confidence":50,"affectedScope":[],"remediation":[],"urgency":"low","summary":"x"}' } }] }) };
+    const base = { incident: { title: "Test", severity: "low", startedAt: "2024-01-01" }, device: { name: "dev-1", ip: "1.2.3.4", type: "switch" } };
+
+    it("includes the physical section and shared-cause hint when provided", async () => {
+      fetchMock.mockResolvedValueOnce(reply);
+      await new AIEngine(makeConfig()).generateRCA({ ...base, physicalContext: "dev-1 (switch): Rack A3, U12" });
+      const content = JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content;
+      expect(content).toContain("Physical location and cabling:\ndev-1 (switch): Rack A3, U12");
+      expect(content).toContain("same rack or cabled together");
+    });
+
+    it("omits the section when no context is known", async () => {
+      fetchMock.mockResolvedValueOnce(reply);
+      await new AIEngine(makeConfig()).generateRCA(base);
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content).not.toContain("Physical location");
+    });
+  });
+
   describe("OpenAI request format", () => {
     it("sends correct Authorization header", async () => {
       fetchMock.mockResolvedValueOnce({
