@@ -13,7 +13,7 @@ concurrency:
 jobs:
   install:
     name: 📦 Install
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -25,7 +25,7 @@ jobs:
   build:
     name: 🔨 Build & Typecheck
     needs: install
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -41,7 +41,7 @@ jobs:
   test:
     name: 🧪 Test
     needs: install
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -62,7 +62,7 @@ jobs:
   integration:
     name: API, monitoring and migration regression
     needs: install
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: timescale/timescaledb:latest-pg16
