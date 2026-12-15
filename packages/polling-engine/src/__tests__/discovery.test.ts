@@ -71,6 +71,8 @@ const LLDP_OID = {
   remSysName: "1.0.8802.1.1.2.1.4.1.1.9",
   remSysDesc: "1.0.8802.1.1.2.1.4.1.1.10",
   remPortId: "1.0.8802.1.1.2.1.4.1.1.7",
+  locPortId: "1.0.8802.1.1.2.1.3.7.1.3",
+  locPortDesc: "1.0.8802.1.1.2.1.3.7.1.4",
 };
 
 const ARP_OID = {
@@ -150,6 +152,50 @@ describe("DiscoveryEngine", () => {
       expect(result.neighborsFound[0].discoveryMethod).toBe("lldp");
       expect(result.neighborsFound[1].ip).toBe("192.168.1.20");
       expect(result.newDevicesCreated).toBe(2);
+    });
+
+    it("stores the local and remote port for each LLDP link, including parallel links to one neighbor", async () => {
+      mockSnmpWalk.mockImplementation((_ip: string, _community: string, oid: string) => {
+        if (oid === LLDP_OID.remManAddr) {
+          return Promise.resolve([
+            { oid: `${LLDP_OID.remManAddr}.0.1.1.1.4.192.168.1.10`, value: 1 },
+            { oid: `${LLDP_OID.remManAddr}.0.2.1.1.4.192.168.1.10`, value: 1 },
+          ]);
+        }
+        if (oid === LLDP_OID.remPortId) {
+          return Promise.resolve([
+            { oid: `${LLDP_OID.remPortId}.0.1.1`, value: "ge-0/0/1" },
+            { oid: `${LLDP_OID.remPortId}.0.2.1`, value: "ge-0/0/2" },
+          ]);
+        }
+        if (oid === LLDP_OID.locPortId) {
+          return Promise.resolve([
+            { oid: `${LLDP_OID.locPortId}.1`, value: "Gi1/0/1" },
+            { oid: `${LLDP_OID.locPortId}.2`, value: "Gi1/0/2" },
+          ]);
+        }
+        return Promise.resolve([]);
+      });
+
+      const engine = createStartedEngine();
+      await engine.discoverFromDevice(testDevice);
+
+      expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ targetDeviceId: "new-neighbor", localPort: "Gi1/0/1", remotePort: "ge-0/0/1", sourcePort: "ge-0/0/1" }));
+      expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ targetDeviceId: "new-neighbor", localPort: "Gi1/0/2", remotePort: "ge-0/0/2", sourcePort: "ge-0/0/2" }));
+    });
+
+    it("still records the neighbor when the local port table is unavailable", async () => {
+      mockSnmpWalk.mockImplementation((_ip: string, _community: string, oid: string) => {
+        if (oid === LLDP_OID.locPortId || oid === LLDP_OID.locPortDesc) return Promise.reject(new Error("noSuchObject"));
+        if (oid === LLDP_OID.remManAddr) return Promise.resolve([{ oid: `${LLDP_OID.remManAddr}.0.1.1.1.4.192.168.1.10`, value: 1 }]);
+        return Promise.resolve([]);
+      });
+
+      const engine = createStartedEngine();
+      const result = await engine.discoverFromDevice(testDevice);
+
+      expect(result.errors).toHaveLength(0);
+      expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ targetDeviceId: "new-neighbor", localPort: null }));
     });
 
     it("skips neighbors with same IP as source device", async () => {
