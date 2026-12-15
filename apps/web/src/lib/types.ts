@@ -358,6 +358,27 @@ export interface TopologyPosition {
   updatedAt: string;
 }
 
+export interface TopologyPlacement {
+  deviceId: string;
+  rackId: string;
+  rackName: string;
+  site: string | null;
+  room: string | null;
+  startUnit: number;
+  heightUnits: number;
+  face: "front" | "rear" | "both";
+}
+
+export interface PhysicalLink {
+  id: string;
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  sourcePort: string;
+  targetPort: string;
+  viaPanels: string[];
+  cableCount: number;
+}
+
 // ─── Racks & Cabling ──────────────────────────────────
 export type RackFace = "front" | "rear" | "both";
 export type RackUnitKind = "device" | "patch_panel" | "pdu" | "blank" | "other";
