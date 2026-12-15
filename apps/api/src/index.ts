@@ -38,6 +38,8 @@ import { maintenanceWindowRoutes } from "./routes/maintenance-windows.js";
 import { apiKeyRoutes } from "./routes/api-keys.js";
 import { dashboardCrudRoutes } from "./routes/dashboards.js";
 import { topologyRoutes } from "./routes/topology.js";
+import { rackRoutes } from "./routes/racks.js";
+import { cableRoutes } from "./routes/cables.js";
 
 /**
  * Bootstrap the Fastify server with all plugins and routes.
@@ -132,6 +134,8 @@ async function main() {
   await app.register(apiKeyRoutes, { prefix: "/api/api-keys" });
   await app.register(dashboardCrudRoutes, { prefix: "/api/dashboards" });
   await app.register(topologyRoutes, { prefix: "/api/topology" });
+  await app.register(rackRoutes, { prefix: "/api/racks" });
+  await app.register(cableRoutes, { prefix: "/api/cables" });
   await app.register(deviceGroupRoutes, { prefix: "/api/device-groups" });
   await app.register(discoveryRoutes, { prefix: "/api/discovery" });
 
