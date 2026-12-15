@@ -20,6 +20,7 @@ import Modal from "@cloudscape-design/components/modal";
 import Select from "@cloudscape-design/components/select";
 import { useCollection } from "@cloudscape-design/collection-hooks";
 import { TimeSeriesChart, metricUnit } from "@/components/common/time-series-chart";
+import { DeviceCablingTab, DeviceRackLocation } from "@/components/racks/device-cabling-tab";
 import { useAuth } from "@/lib/auth";
 import { canOperate } from "@/lib/permissions";
 import { useApi } from "@/hooks/use-api";
@@ -78,6 +79,7 @@ function OverviewTab({ device }: { device: Device }) {
         <KeyValue label={t("device.snmpCommunity")}>{device.snmpCommunityConfigured ? t("Configured") : t("Not configured")}</KeyValue>
         <KeyValue label={t("device.snmpPort")}>{device.snmpPort ?? "—"}</KeyValue>
         <KeyValue label={t("device.location")}>{device.location ?? "—"}</KeyValue>
+        <KeyValue label={t("Rack location")}><DeviceRackLocation deviceId={device.id} /></KeyValue>
         <KeyValue label={t("device.vendor")}>{device.vendor ?? "—"}</KeyValue>
         <KeyValue label={t("device.model")}>{device.model ?? "—"}</KeyValue>
         <KeyValue label={t("device.os")}>{device.osVersion ?? "—"}</KeyValue>
@@ -348,6 +350,11 @@ export default function DeviceDetailPage() {
                 label: t("device.interfaces"),
                 id: "interfaces",
                 content: <InterfacesTab deviceId={id} />,
+              },
+              {
+                label: t("Ports & cabling"),
+                id: "cabling",
+                content: <DeviceCablingTab deviceId={id} />,
               },
               {
                 label: t("device.metrics"),

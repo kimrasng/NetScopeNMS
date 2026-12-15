@@ -123,3 +123,43 @@ consoleKo["Any email address"] = "모든 이메일 주소";
 Object.assign(consoleKo, { "Unable to check setup status.": "초기 설정 상태를 확인하지 못했습니다.", "Initial setup is complete": "초기 설정이 완료되었습니다.", "This site already has an administrator. Sign in to manage the site settings.": "관리자가 등록된 사이트입니다. 로그인 후 사이트 설정을 관리하세요." });
 Object.assign(consoleKo, { "CPU (%) · Latest observation within 10 minutes": "CPU (%) · 최근 10분 이내의 최신 관측값", "Enter your email address and password.": "이메일과 비밀번호를 입력하세요." });
 Object.assign(consoleKo, { "All users": "모든 사용자", "ai": "AI", "reports": "리포트", "dashboard": "대시보드", "topology": "토폴로지", "auth": "인증", "api-key": "API 키", "user": "사용자", "invitation": "초대", "device-groups": "장비 그룹", "maintenance-windows": "유지보수", "config-snapshots": "설정 스냅샷", "discovery": "네트워크 탐색", "site-settings": "사이트 설정", "incidents": "인시던트", "alert-rules": "알림 규칙" });
+
+Object.assign(consoleKo, {
+  "Racks": "랙", "Cables": "케이블", "Origin": "출처", "Entered manually": "수동 입력", "Create rack": "랙 생성", "Edit rack": "랙 편집", "Save rack": "랙 저장", "Delete rack": "랙 삭제",
+  "Find racks": "랙 검색", "No racks": "등록된 랙이 없습니다.", "No matches": "일치하는 항목이 없습니다.",
+  "Track where equipment sits in each rack and how it is cabled.": "장비가 랙의 몇 U에 있고 어떤 케이블로 연결되어 있는지 추적합니다.",
+  "Delete this rack? Placements, patch panel ports and their cables are removed. Devices remain available.": "이 랙을 삭제할까요? 배치 정보, 패치패널 포트와 해당 케이블이 삭제되며 장비는 그대로 유지됩니다.",
+  "Enter a whole number between 1 and 100.": "1에서 100 사이의 정수를 입력하세요.", "Enter a whole number between 1 and 96.": "1에서 96 사이의 정수를 입력하세요.",
+  "Site": "사이트", "Room": "전산실", "Space used": "사용 공간", "Height (U)": "높이 (U)", "Top-down numbering": "위에서 아래로 번호 매기기",
+  "Number units from the top of the rack instead of the bottom.": "랙 아래가 아닌 위쪽부터 U 번호를 매깁니다.",
+  "Rack elevation": "랙 구성도", "Rack face": "랙 면", "Rack location": "랙 위치", "Rack not found": "랙을 찾을 수 없습니다.",
+  "Click an empty unit to place equipment.": "빈 U를 클릭해 장비를 배치하세요.", "Place equipment at": "다음 위치에 장비 배치:",
+  "Select equipment in the rack to see its details and cabling.": "랙에서 장비를 선택하면 상세 정보와 케이블 연결을 볼 수 있습니다.",
+  "Position": "위치", "Face": "면", "Add equipment": "장비 추가", "Edit placement": "배치 편집", "Equipment type": "장비 종류",
+  "Choose a device": "장비를 선택하세요", "Choose a device.": "장비를 선택하세요.", "Label": "라벨", "Label is required.": "라벨을 입력하세요.",
+  "Start unit": "시작 U", "Enter a unit inside the rack.": "랙 범위 안의 U를 입력하세요.", "The equipment does not fit in the rack.": "장비가 랙 높이를 벗어납니다.",
+  "Remove from rack": "랙에서 제거", "Remove this equipment from the rack? Patch panel ports and their cables are deleted. Devices remain monitored.": "이 장비를 랙에서 제거할까요? 패치패널 포트와 해당 케이블은 삭제되며 장비 모니터링은 유지됩니다.",
+  "Not placed in a rack": "랙에 배치되지 않음", "Ports & cabling": "포트 및 케이블",
+  "Ports": "포트", "Port": "포트", "Connected to": "연결 대상", "Cable": "케이블", "Connected": "연결됨", "Suggested": "추천", "Restricted": "접근 제한",
+  "Trace path": "경로 추적", "Approve": "승인", "Reject": "거부", "Disconnect": "연결 해제", "Connect": "연결", "Connect port": "포트 연결",
+  "This port": "현재 포트", "Other end": "반대편", "Cable type": "케이블 종류", "Color": "색상", "Label ID": "라벨 ID", "Length (m)": "길이 (m)",
+  "Length must be a positive number of meters.": "길이는 0보다 큰 미터 값이어야 합니다.", "Choose the port at the other end.": "반대편 포트를 선택하세요.",
+  "No ports registered": "등록된 포트가 없습니다.", "Import interfaces as ports": "인터페이스를 포트로 가져오기", "Ports created from interfaces:": "인터페이스에서 생성된 포트:",
+  "Generate ports": "포트 생성", "Number of ports": "포트 수", "Patch panel ports created.": "패치패널 포트를 생성했습니다.",
+  "Patch panel": "패치패널", "Patch panels": "패치패널", "Equipment": "장비", "Choose a device or patch panel": "장비 또는 패치패널을 선택하세요",
+  "Choose a port": "포트를 선택하세요", "Choose a port.": "포트를 선택하세요.", "In use": "사용 중", "Front": "전면", "Rear": "후면",
+  "Cable path": "케이블 경로", "Through patch panel": "패치패널 경유",
+  "The path ends before reaching a device. A cable may be missing on the far side of a patch panel.": "경로가 장비에 도달하기 전에 끝납니다. 패치패널 반대편 케이블이 없을 수 있습니다.",
+  "Physical connections between devices and patch panels.": "장비와 패치패널 사이의 물리적 연결입니다.",
+  "Generate suggestions from LLDP": "LLDP에서 추천 생성", "Add cable": "케이블 추가", "Connections": "연결", "Suggestions": "추천", "Suggested connections": "추천 연결",
+  "No suggestions. Generate suggestions from LLDP discovery.": "추천이 없습니다. LLDP 탐색 결과로 추천을 생성하세요.", "No cables recorded": "등록된 케이블이 없습니다.",
+  "End A": "A 끝", "End B": "B 끝", "failed": "실패", "LLDP links checked:": "확인한 LLDP 링크:", "New suggestions:": "새 추천:",
+  "Ports not registered:": "포트 미등록:", "Conflicts with confirmed cables:": "확정 케이블과 충돌:",
+  "Import device interfaces as ports so LLDP links can be matched.": "LLDP 링크를 매칭하려면 장비 인터페이스를 포트로 먼저 가져오세요.",
+  "rackUnit.device": "장비", "rackUnit.patch_panel": "패치패널", "rackUnit.pdu": "PDU", "rackUnit.blank": "블랭킹 패널", "rackUnit.other": "기타",
+  "rackFace.front": "전면", "rackFace.rear": "후면", "rackFace.both": "양면",
+});
+Object.assign(consoleEn, {
+  "rackUnit.device": "Device", "rackUnit.patch_panel": "Patch panel", "rackUnit.pdu": "PDU", "rackUnit.blank": "Blanking panel", "rackUnit.other": "Other",
+  "rackFace.front": "Front", "rackFace.rear": "Rear", "rackFace.both": "Both",
+});

@@ -7,3 +7,4 @@ export function canVisit(path: string, user: User | null) {
   if (/^\/alert-rules\/(create|[^/]+\/edit)/.test(path)) return canAdminister(user);
   return !!user;
 }
+export function canManageRacks(user: User | null) { return canOperate(user) && user?.scope === "all"; }

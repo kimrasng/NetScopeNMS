@@ -33,6 +33,8 @@ export function Navigation() {
       items: [
         { type: "link", text: t("nav.metrics"), href: "/metrics" },
         { type: "link", text: t("nav.maps"), href: "/maps" },
+        { type: "link", text: t("Racks"), href: "/racks" },
+        { type: "link", text: t("Cables"), href: "/cables" },
         { type: "link", text: t("Device groups"), href: "/device-groups" },
         { type: "link", text: t("Network discovery"), href: "/discovery" },
       ],

@@ -357,3 +357,123 @@ export interface TopologyPosition {
   y: number;
   updatedAt: string;
 }
+
+// ─── Racks & Cabling ──────────────────────────────────
+export type RackFace = "front" | "rear" | "both";
+export type RackUnitKind = "device" | "patch_panel" | "pdu" | "blank" | "other";
+export type CableStatus = "confirmed" | "suggested" | "rejected";
+
+export interface Rack {
+  id: string;
+  name: string;
+  site?: string | null;
+  room?: string | null;
+  totalUnits: number;
+  descendingUnits: boolean;
+  notes?: string | null;
+  usedUnits?: number;
+  deviceCount?: number;
+}
+
+export interface RackUnit {
+  id: string;
+  rackId: string;
+  deviceId: string | null;
+  kind: RackUnitKind;
+  label: string | null;
+  startUnit: number;
+  heightUnits: number;
+  face: RackFace;
+  notes: string | null;
+  deviceName: string | null;
+  deviceIp: string | null;
+  deviceType: DeviceType | null;
+  deviceStatus: DeviceStatus | null;
+  portCount: number;
+  restricted: boolean;
+}
+
+export interface RackDetail extends Rack {
+  units: RackUnit[];
+}
+
+export interface DevicePlacement {
+  unitId: string;
+  rackId: string;
+  rackName: string;
+  site: string | null;
+  room: string | null;
+  startUnit: number;
+  heightUnits: number;
+  face: RackFace;
+  totalUnits: number;
+}
+
+export interface PortDetail {
+  id: string;
+  name: string;
+  label: string | null;
+  portType: string;
+  side: string | null;
+  pairedPortId: string | null;
+  deviceId: string | null;
+  deviceName: string | null;
+  deviceStatus: DeviceStatus | null;
+  rackUnitId: string | null;
+  unitKind: RackUnitKind | null;
+  unitLabel: string | null;
+  startUnit: number | null;
+  heightUnits: number | null;
+  rackId: string | null;
+  rackName: string | null;
+}
+
+export interface Cable {
+  id: string;
+  portAId: string;
+  portBId: string;
+  status: CableStatus;
+  source: "manual" | "lldp";
+  cableType: string | null;
+  lengthMeters: number | null;
+  color: string | null;
+  labelId: string | null;
+  notes: string | null;
+  portA?: PortDetail | null;
+  portB?: PortDetail | null;
+}
+
+export interface DevicePortRow {
+  id: string;
+  deviceId: string | null;
+  rackUnitId: string | null;
+  name: string;
+  label: string | null;
+  portType: string;
+  side: string | null;
+  speedMbps: number | null;
+  cable: Cable | null;
+  peer: PortDetail | null;
+  peerRestricted: boolean;
+}
+
+export interface CableTraceHop {
+  portId: string;
+  cableId: string | null;
+  via: "start" | "cable" | "patch_panel";
+  port: PortDetail | null;
+  restricted: boolean;
+}
+
+export interface CableTrace {
+  complete: boolean;
+  endPortId: string;
+  hops: CableTraceHop[];
+}
+
+export interface SuggestionResult {
+  edges: number;
+  created: number;
+  conflicts: Array<{ edgeId: string; portAId: string; portBId: string; reason: string }>;
+  unmatched: Array<{ edgeId: string; reason: string }>;
+}
