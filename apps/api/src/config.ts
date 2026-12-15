@@ -25,6 +25,7 @@ export const config = {
   trapCommunity: process.env.SNMP_TRAP_COMMUNITY ?? "public",
   trapUsers: snmpV3Schema.array().parse(JSON.parse(process.env.SNMP_TRAP_USERS ?? "[]")),
   discoveryEnabled: process.env.DISCOVERY_ENABLED !== "false",
+  cableSuggestionsAuto: process.env.CABLE_SUGGESTIONS_AUTO !== "false",
   discoveryInterval: Number(process.env.DISCOVERY_INTERVAL ?? 3600),
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || "",
   smtp: {

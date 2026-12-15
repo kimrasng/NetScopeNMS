@@ -374,6 +374,7 @@ The checked-in Compose file is a starting configuration, not a separate hardened
 | `SNMP_TRAP_USERS` | JSON array of SNMPv3 USM users | `[]` |
 | `DISCOVERY_ENABLED` | Enable scheduled discovery | `true` |
 | `DISCOVERY_INTERVAL` | Discovery interval in seconds | `3600` |
+| `CABLE_SUGGESTIONS_AUTO` | Create LLDP cable suggestions after each discovery run | `true` |
 | `NODE_ENV` | Runtime mode | `development` |
 
 Configure **AI providers and notification channels in the web UI**; legacy `ANTHROPIC_API_KEY`, `SMTP_*`, Telegram and other transport environment fields do not create usable providers/channels. Jira and Kakao adapters are not provided.
