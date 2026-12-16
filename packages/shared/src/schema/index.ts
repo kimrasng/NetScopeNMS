@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, real, unique, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, real, unique, uniqueIndex, index, check, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { SnmpV3Config } from "../types/snmp.js";
 import { relations, sql } from "drizzle-orm";
 
@@ -367,11 +367,105 @@ export const topologyEdges = pgTable("topology_edges", {
   targetDeviceId: uuid("target_device_id").notNull().references(() => devices.id, { onDelete: "cascade" }),
   sourcePort: varchar("source_port", { length: 255 }).notNull().default(""),
   targetPort: varchar("target_port", { length: 255 }),
+  localPort: varchar("local_port", { length: 255 }),
+  remotePort: varchar("remote_port", { length: 255 }),
   discoveryMethod: varchar("discovery_method", { length: 20 }).notNull().default("manual"),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [unique("topology_edges_connection_unique").on(table.sourceDeviceId, table.targetDeviceId, table.sourcePort)]);
 
+// ─── Racks & Cabling ─────────────────────────────────
+export const racks = pgTable("racks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: varchar("name", { length: 255 }).notNull(),
+  site: varchar("site", { length: 255 }),
+  room: varchar("room", { length: 255 }),
+  totalUnits: integer("total_units").notNull().default(42),
+  descendingUnits: boolean("descending_units").notNull().default(false),
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  unique("racks_site_room_name_unique").on(table.site, table.room, table.name),
+  check("racks_total_units_check", sql`${table.totalUnits} between 1 and 100`),
+]);
+
+export const rackUnits = pgTable("rack_units", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  rackId: uuid("rack_id").notNull().references(() => racks.id, { onDelete: "cascade" }),
+  deviceId: uuid("device_id").references(() => devices.id, { onDelete: "cascade" }),
+  kind: varchar("kind", { length: 20 }).notNull().default("device"), // "device" | "patch_panel" | "pdu" | "blank" | "other"
+  label: varchar("label", { length: 255 }),
+  startUnit: integer("start_unit").notNull(),
+  heightUnits: integer("height_units").notNull().default(1),
+  face: varchar("face", { length: 10 }).notNull().default("front"), // "front" | "rear" | "both"
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  index("rack_units_rack_idx").on(table.rackId),
+  uniqueIndex("rack_units_device_unique").on(table.deviceId).where(sql`${table.deviceId} is not null`),
+  check("rack_units_start_check", sql`${table.startUnit} >= 1`),
+  check("rack_units_height_check", sql`${table.heightUnits} >= 1`),
+]);
+
+export const devicePorts = pgTable("device_ports", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  deviceId: uuid("device_id").references(() => devices.id, { onDelete: "cascade" }),
+  rackUnitId: uuid("rack_unit_id").references(() => rackUnits.id, { onDelete: "cascade" }),
+  interfaceId: uuid("interface_id").references(() => interfaces.id, { onDelete: "set null" }),
+  pairedPortId: uuid("paired_port_id").references((): AnyPgColumn => devicePorts.id, { onDelete: "set null" }),
+  name: varchar("name", { length: 255 }).notNull(),
+  label: varchar("label", { length: 255 }),
+  portType: varchar("port_type", { length: 30 }).notNull().default("rj45"),
+  side: varchar("side", { length: 10 }), // patch panels only: "front" | "rear"
+  speedMbps: integer("speed_mbps"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  index("device_ports_device_idx").on(table.deviceId),
+  index("device_ports_rack_unit_idx").on(table.rackUnitId),
+  uniqueIndex("device_ports_device_name_unique").on(table.deviceId, table.name).where(sql`${table.deviceId} is not null`),
+  uniqueIndex("device_ports_rack_unit_name_unique").on(table.rackUnitId, table.name).where(sql`${table.rackUnitId} is not null`),
+  check("device_ports_owner_check", sql`(${table.deviceId} is not null) <> (${table.rackUnitId} is not null)`),
+]);
+
+export const cables = pgTable("cables", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  portAId: uuid("port_a_id").notNull().references(() => devicePorts.id, { onDelete: "cascade" }),
+  portBId: uuid("port_b_id").notNull().references(() => devicePorts.id, { onDelete: "cascade" }),
+  status: varchar("status", { length: 20 }).notNull().default("confirmed"), // "confirmed" | "suggested" | "rejected"
+  source: varchar("source", { length: 20 }).notNull().default("manual"), // "manual" | "lldp"
+  cableType: varchar("cable_type", { length: 30 }),
+  lengthMeters: real("length_meters"),
+  color: varchar("color", { length: 30 }),
+  labelId: varchar("label_id", { length: 100 }),
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  index("cables_port_a_idx").on(table.portAId),
+  index("cables_port_b_idx").on(table.portBId),
+  uniqueIndex("cables_confirmed_port_a_unique").on(table.portAId).where(sql`${table.status} = 'confirmed'`),
+  uniqueIndex("cables_confirmed_port_b_unique").on(table.portBId).where(sql`${table.status} = 'confirmed'`),
+  check("cables_distinct_ports_check", sql`${table.portAId} <> ${table.portBId}`),
+]);
+
 // ─── Relations ───────────────────────────────────────
+export const racksRelations = relations(racks, ({ many }) => ({
+  units: many(rackUnits),
+}));
+
+export const rackUnitsRelations = relations(rackUnits, ({ one, many }) => ({
+  rack: one(racks, { fields: [rackUnits.rackId], references: [racks.id] }),
+  device: one(devices, { fields: [rackUnits.deviceId], references: [devices.id] }),
+  ports: many(devicePorts),
+}));
+
+export const devicePortsRelations = relations(devicePorts, ({ one }) => ({
+  device: one(devices, { fields: [devicePorts.deviceId], references: [devices.id] }),
+  rackUnit: one(rackUnits, { fields: [devicePorts.rackUnitId], references: [rackUnits.id] }),
+  interface: one(interfaces, { fields: [devicePorts.interfaceId], references: [interfaces.id] }),
+}));
+
 export const devicesRelations = relations(devices, ({ one, many }) => ({
   group: one(deviceGroups, { fields: [devices.groupId], references: [deviceGroups.id] }),
   interfaces: many(interfaces),

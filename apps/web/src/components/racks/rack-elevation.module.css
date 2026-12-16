@@ -1,0 +1,9 @@
+.frame { display: flex; width: 100%; max-width: 520px; }
+.gutter { position: relative; width: 36px; flex: none; }
+.gutterLabel { position: absolute; left: 0; right: 6px; text-align: right; font-size: 11px; display: flex; align-items: center; justify-content: flex-end; }
+.body { position: relative; flex: 1; border-width: 2px; border-style: solid; border-radius: 4px; }
+.slot, .unit { position: absolute; left: 0; right: 0; margin: 0; box-sizing: border-box; text-align: left; font: inherit; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 0 8px; overflow: hidden; }
+.slot { background: transparent; border: 0; border-bottom-width: 1px; border-bottom-style: dashed; }
+.slotStatic { cursor: default; }
+.unit { border-width: 1px; border-style: solid; border-left-width: 4px; }
+.unitText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

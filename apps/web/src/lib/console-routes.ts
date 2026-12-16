@@ -5,7 +5,7 @@ const routes: Record<string, string> = {
   topology: "page.topology", maps: "page.maps", metrics: "page.metrics",
   "alert-rules": "page.alertRules", notifications: "page.notifications", maintenance: "page.maintenance",
   "config-snapshots": "page.configSnapshots", ai: "page.ai", reports: "page.reports",
-  dashboards: "page.dashboards", "device-groups": "Device groups", discovery: "Network discovery",
+  racks: "Racks", cables: "Cables", dashboards: "page.dashboards", "device-groups": "Device groups", discovery: "Network discovery",
   users: "page.users", site: "page.siteSettings", "api-keys": "page.apiKeys",
   "audit-logs": "page.auditLogs", profile: "page.profile", preferences: "page.preferences",
 };
@@ -16,7 +16,7 @@ export function consoleRoute(pathname: string, siteName: string, t: (key: string
   const href = parts[0] === "settings" ? `/settings/${root}` : `/${root}`;
   const form = pathname.endsWith("/create") || pathname.endsWith("/edit") ||
     ["/settings/profile", "/settings/site", "/settings/preferences"].includes(pathname);
-  const tables = ["devices", "incidents", "alert-rules", "maintenance", "config-snapshots", "reports", "dashboards", "api-keys", "audit-logs"];
+  const tables = ["devices", "incidents", "alert-rules", "maintenance", "config-snapshots", "reports", "dashboards", "api-keys", "audit-logs", "racks", "cables"];
   const contentType: AppLayoutProps.ContentType = form ? "form" :
     (root === "dashboard" || (root === "dashboards" && parts.length > 1)) ? "dashboard" :
     tables.includes(root) && pathname === href ? "table" : "default";

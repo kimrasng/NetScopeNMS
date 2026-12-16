@@ -13,7 +13,7 @@ concurrency:
 jobs:
   install:
     name: 📦 Install
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -25,7 +25,7 @@ jobs:
   build:
     name: 🔨 Build & Typecheck
     needs: install
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -41,7 +41,7 @@ jobs:
   test:
     name: 🧪 Test
     needs: install
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -62,7 +62,7 @@ jobs:
   integration:
     name: API, monitoring and migration regression
     needs: install
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: timescale/timescaledb:latest-pg16
@@ -122,9 +122,12 @@ jobs:
           done
           tail -50 /tmp/netpulse-ci-web.log
           exit 1
+      - name: Seed QA device fixtures for browser tests
+        run: node scripts/qa/seed-ci-fixtures.mjs
       - run: yarn test:e2e
         env:
           TEST_WEB_URL: http://localhost:3000
+          QA_BROWSER_PACE_MS: "3000"
       - name: Prepare legacy upgrade database
         run: node --input-type=module -e "import postgres from 'postgres'; const db=postgres(process.env.DATABASE_URL); await db.unsafe('CREATE DATABASE netpulse_upgrade'); await db.end();"
       - run: yarn test:upgrade
@@ -135,3 +138,9 @@ jobs:
         with:
           name: sanitized-regression-results
           path: /tmp/netpulse-ci/*-results.json
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: api-log-on-failure
+          path: /tmp/netpulse-ci-api.log
+          retention-days: 3

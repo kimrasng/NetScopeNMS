@@ -11,6 +11,8 @@ const LLDP_OID = {
   remSysDesc: "1.0.8802.1.1.2.1.4.1.1.10",
   remPortId: "1.0.8802.1.1.2.1.4.1.1.7",
   remChassisId: "1.0.8802.1.1.2.1.4.1.1.5",
+  locPortId: "1.0.8802.1.1.2.1.3.7.1.3",
+  locPortDesc: "1.0.8802.1.1.2.1.3.7.1.4",
 };
 
 const ARP_OID = {
@@ -41,8 +43,15 @@ export interface DiscoveredNeighbor {
   description?: string;
   macAddress?: string;
   sourcePort?: string;
+  localPort?: string;
+  remotePort?: string;
   discoveryMethod: "lldp" | "arp";
   isNew: boolean;
+}
+
+interface LldpLink {
+  localPort?: string;
+  remotePort?: string;
 }
 
 /**
@@ -166,15 +175,28 @@ export class DiscoveryEngine {
       : snmpWalk(device.ip, community!, oid, port, device.snmpVersion === "v1" ? "v1" : "v2c");
     const errors: string[] = [];
     const neighborMap = new Map<string, DiscoveredNeighbor>();
+    const lldpLinks = new Map<string, LldpLink[]>();
 
     // ── LLDP ──────────────────────────────────────────
     try {
-      const [addrResults, nameResults, descResults, portResults] = await Promise.all([
+      const [addrResults, nameResults, descResults, portResults, locPortIdResults, locPortDescResults] = await Promise.all([
         walk(LLDP_OID.remManAddr),
         walk(LLDP_OID.remSysName),
         walk(LLDP_OID.remSysDesc),
         walk(LLDP_OID.remPortId),
+        walk(LLDP_OID.locPortId).catch(() => []),
+        walk(LLDP_OID.locPortDesc).catch(() => []),
       ]);
+
+      const localPortNames = new Map<string, string>();
+      for (const entry of locPortDescResults) {
+        const value = String(entry.value).trim();
+        if (value) localPortNames.set(entry.oid.replace(LLDP_OID.locPortDesc + ".", ""), value);
+      }
+      for (const entry of locPortIdResults) {
+        const value = String(entry.value).trim();
+        if (value) localPortNames.set(entry.oid.replace(LLDP_OID.locPortId + ".", ""), value);
+      }
 
       const nameMap = new Map<string, string>();
       for (const entry of nameResults) {
@@ -202,14 +224,19 @@ export class DiscoveryEngine {
         const indexParts = suffix.split(".");
         const indexKey = indexParts.slice(0, 3).join(".");
 
+        const remotePort = portMap.get(indexKey);
+        const localPort = localPortNames.get(indexParts[1]);
         neighborMap.set(ip, {
           ip,
           hostname: nameMap.get(indexKey),
           description: descMap.get(indexKey),
-          sourcePort: portMap.get(indexKey),
+          sourcePort: remotePort,
+          localPort,
+          remotePort,
           discoveryMethod: "lldp",
           isNew: false,
         });
+        lldpLinks.set(ip, [...(lldpLinks.get(ip) ?? []), { localPort, remotePort }]);
       }
     } catch (err) {
       errors.push(`LLDP walk failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -287,8 +314,13 @@ export class DiscoveryEngine {
         }
         if (neighborId) {
           affected.add(neighborId);
-          await this.db.insert(topologyEdges).values({ sourceDeviceId: device.id, targetDeviceId: neighborId, sourcePort: neighbor.sourcePort ?? "", discoveryMethod: neighbor.discoveryMethod })
-            .onConflictDoUpdate({ target: [topologyEdges.sourceDeviceId, topologyEdges.targetDeviceId, topologyEdges.sourcePort], set: { lastSeenAt: new Date(), discoveryMethod: neighbor.discoveryMethod } });
+          const links: LldpLink[] = neighbor.discoveryMethod === "lldp" && lldpLinks.get(neighbor.ip)?.length
+            ? lldpLinks.get(neighbor.ip)!
+            : [{ localPort: neighbor.localPort, remotePort: neighbor.sourcePort }];
+          for (const link of links) {
+            await this.db.insert(topologyEdges).values({ sourceDeviceId: device.id, targetDeviceId: neighborId, sourcePort: link.remotePort ?? "", localPort: link.localPort ?? null, remotePort: link.remotePort ?? null, discoveryMethod: neighbor.discoveryMethod })
+              .onConflictDoUpdate({ target: [topologyEdges.sourceDeviceId, topologyEdges.targetDeviceId, topologyEdges.sourcePort], set: { lastSeenAt: new Date(), discoveryMethod: neighbor.discoveryMethod, localPort: link.localPort ?? null, remotePort: link.remotePort ?? null } });
+          }
         }
       } catch (err) {
         errors.push(`DB error for ${neighbor.ip}: ${err instanceof Error ? err.message : String(err)}`);

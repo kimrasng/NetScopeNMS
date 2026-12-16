@@ -79,7 +79,16 @@ try {
   rejectDelivery=true; const failed=await request(`/api/notifications/test/${channel.id}`,'POST');
   check('Downstream 503 is exposed as delivery failure',failed.status===502);
   rejectDelivery=false;
-  check('Persistent delivery retry succeeds after downstream recovery',await until(async ()=>(await db`select id from notifications where id=${failed.data.notificationId} and status='sent' and attempts>=2`).length===1));
+  const retried=await until(async ()=>(await db`select id from notifications where id=${failed.data.notificationId} and status='sent' and attempts>=2`).length===1);
+  let retryDetail={};
+  if(!retried){
+    const deliveryQueue=new Queue('notification-delivery',{connection:redis});
+    const [row]=await db`select status,attempts,error,next_attempt_at,created_at,sent_at from notifications where id=${failed.data.notificationId}`;
+    const job=await deliveryQueue.getJob(`delivery-${failed.data.notificationId}`);
+    retryDetail={failedStatus:failed.status,row,now:new Date().toISOString(),jobState:job?await job.getState():null,jobs:await deliveryQueue.getJobCounts(),receiverHits:deliveries.length};
+    await deliveryQueue.close();
+  }
+  check('Persistent delivery retry succeeds after downstream recovery',retried,retryDetail);
   const v3=(await request('/api/devices','POST',{name:'QA SNMPv3 Pipeline',ip:'127.0.0.1',pollingEnabled:false,snmpPort:10161,snmpVersion:'v3',snmpV3Config:{username:'qa-v3',securityLevel:'authPriv',authProtocol:'SHA',authKey:'qa-auth-only',privProtocol:'AES',privKey:'qa-privacy-only'}})).data;
   check('SNMPv3 edit retains masked credentials', (await request(`/api/devices/${v3.id}`,'PUT',{snmpV3Config:{username:'qa-v3',securityLevel:'authPriv',authProtocol:'SHA',privProtocol:'AES'}})).status===200);
   await request(`/api/devices/${v3.id}`,'PUT',{pollingEnabled:true});
