@@ -138,3 +138,9 @@ jobs:
         with:
           name: sanitized-regression-results
           path: /tmp/netpulse-ci/*-results.json
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: api-log-on-failure
+          path: /tmp/netpulse-ci-api.log
+          retention-days: 3
