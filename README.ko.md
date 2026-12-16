@@ -374,6 +374,7 @@ docker compose up -d api web
 | `SNMP_TRAP_USERS` | SNMPv3 USM 사용자 JSON 배열 | `[]` |
 | `DISCOVERY_ENABLED` | 주기적 탐색 활성화 | `true` |
 | `DISCOVERY_INTERVAL` | 탐색 주기, 초 단위 | `3600` |
+| `CABLE_SUGGESTIONS_AUTO` | 탐색 후 LLDP 케이블 추천 자동 생성 | `true` |
 | `NODE_ENV` | 실행 모드 | `development` |
 
 **AI 공급자와 알림 채널은 웹 UI에서 설정합니다.** 기존 `ANTHROPIC_API_KEY`, `SMTP_*`, Telegram 등의 환경 변수만으로 사용 가능한 공급자·채널이 생성되지는 않습니다. Jira와 Kakao 어댑터는 제공하지 않습니다.

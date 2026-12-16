@@ -168,6 +168,7 @@ export class AIEngine {
     device: { name: string; ip: string; type: string; location?: string };
     recentMetrics?: { time: string; metricName: string; value: number }[];
     similarIncidents?: { title: string; resolution?: string }[];
+    physicalContext?: string;
   }): Promise<RcaResult> {
     const text = await this.call([
       {
@@ -180,7 +181,10 @@ Return JSON only: { "rootCause": string, "confidence": 0-100, "affectedScope": s
         content: `Incident: ${JSON.stringify(context.incident)}
 Device: ${JSON.stringify(context.device)}
 Recent Metrics (last 5 min): ${JSON.stringify(context.recentMetrics?.slice(0, 30) || [])}
-Similar Past Incidents: ${JSON.stringify(context.similarIncidents?.slice(0, 5) || [])}`,
+Similar Past Incidents: ${JSON.stringify(context.similarIncidents?.slice(0, 5) || [])}${context.physicalContext ? `
+Physical location and cabling:
+${context.physicalContext}
+Devices in the same rack or cabled together may share a root cause (power, cooling, uplink, patch panel); consider this when other related incidents or devices are affected.` : ""}`,
       },
     ]);
     return parseJSON<RcaResult>(text, {

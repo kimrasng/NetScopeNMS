@@ -4,8 +4,8 @@ import { z } from "zod";
 import { eq, sql } from "drizzle-orm";
 import { incidents, aiProviders } from "@netpulse/shared";
 import { AIEngine } from "@netpulse/ai-engine";
-import { HttpError } from "../services/access.js";
-import { getDefaultEngine, executeReadQuery, generateIncidentRca } from "../services/ai.js";
+import { HttpError, assertDeviceAccess } from "../services/access.js";
+import { getDefaultEngine, executeReadQuery, generateIncidentRca, findMentionedDeviceIds, loadPhysicalContextSafe, AI_DB_SCHEMA } from "../services/ai.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 
 const querySchema = z.object({ query: z.string().min(1).max(1000) });
@@ -22,7 +22,8 @@ export async function aiRoutes(app: FastifyInstance) {
     if (!engine) return reply.code(503).send({ error: "No AI provider configured. Add one in Settings > AI." });
 
     try {
-      const dbSchema = `Tables: devices(id,name,ip,type,status,location,tags), metrics(device_id,metric_name,value,timestamp), incidents(id,device_id,severity,status,title,started_at,resolved_at), interfaces(id,device_id,name,speed,status,in_bps,out_bps)`;
+      const physical = await loadPhysicalContextSafe(request, await findMentionedDeviceIds(request, query));
+      const dbSchema = physical ? `${AI_DB_SCHEMA}\nPhysical location and cabling of devices mentioned in the question:\n${physical}` : AI_DB_SCHEMA;
       const result = await engine.naturalLanguageQuery(query, dbSchema);
 
       if (result.type === "sql" && result.sql) {
@@ -48,12 +49,15 @@ export async function aiRoutes(app: FastifyInstance) {
       with: { device: true, events: { orderBy: (e, { desc }) => [desc(e.createdAt)], limit: 20 } },
     });
     if (!incident) return reply.code(404).send({ error: "Incident not found" });
+    await assertDeviceAccess(request, incident.deviceId);
 
     const recentMetrics = await app.db.execute(sql`
       SELECT metric_name, value, timestamp FROM metrics
       WHERE device_id = ${incident.deviceId} AND timestamp >= NOW() - INTERVAL '60 minutes'
       ORDER BY timestamp DESC LIMIT 50
     `);
+
+    const physical = await loadPhysicalContextSafe(request, [incident.deviceId, ...await findMentionedDeviceIds(request, message)]);
 
     try {
       const response = await engine.chat([
@@ -63,7 +67,9 @@ export async function aiRoutes(app: FastifyInstance) {
 Incident: ${JSON.stringify({ title: incident.title, severity: incident.severity, status: incident.status, metric: incident.metricName, value: incident.metricValue })}
 Device: ${JSON.stringify({ name: incident.device?.name, ip: incident.device?.ip, type: incident.device?.type })}
 Recent metrics: ${JSON.stringify(recentMetrics)}
-Events: ${JSON.stringify(incident.events?.map((e) => ({ type: e.type, message: e.message, at: e.createdAt })))}
+Events: ${JSON.stringify(incident.events?.map((e) => ({ type: e.type, message: e.message, at: e.createdAt })))}${physical ? `
+Physical location and cabling (devices in the same rack or cabled together may share a root cause):
+${physical}` : ""}
 Provide concise, actionable answers.`,
         },
         { role: "user", content: message },

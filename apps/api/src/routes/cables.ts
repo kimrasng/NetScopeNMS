@@ -1,14 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { cables, devicePorts, devices, interfaces, racks, rackUnits, topologyEdges } from "@netpulse/shared";
-import { planCableSuggestions } from "../services/cable-suggestions.js";
+import { cables, devicePorts, devices, interfaces, racks, rackUnits } from "@netpulse/shared";
+import { generateCableSuggestions } from "../services/cable-suggestions.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { assertDeviceAccess, deviceScope, HttpError } from "../services/access.js";
 import { bodySchema } from "../services/contracts.js";
 import { pagination, pageResult } from "../services/validation.js";
 import { traceCablePath } from "../services/racks.js";
+import { loadTraceData } from "../services/cable-trace.js";
 import { logAudit } from "./audit-logs.js";
 
 const cableFields = {
@@ -253,24 +254,7 @@ export async function cableRoutes(app: FastifyInstance) {
   // ─── LLDP suggestions ───────────────────────────────
   app.post("/suggestions/generate", { preHandler: [requireRole("super_admin", "admin", "operator")] }, async (request, reply) => {
     requireFullScope(request);
-    const result = await app.db.transaction(async tx => {
-      const edges = await tx.select({ id: topologyEdges.id, sourceDeviceId: topologyEdges.sourceDeviceId, targetDeviceId: topologyEdges.targetDeviceId, localPort: topologyEdges.localPort, remotePort: topologyEdges.remotePort })
-        .from(topologyEdges).where(and(eq(topologyEdges.discoveryMethod, "lldp"), isNotNull(topologyEdges.localPort), isNotNull(topologyEdges.remotePort), ne(topologyEdges.localPort, ""), ne(topologyEdges.remotePort, "")));
-      const usable = edges.flatMap(edge => (edge.localPort && edge.remotePort ? [{ ...edge, localPort: edge.localPort, remotePort: edge.remotePort }] : []));
-      const deviceIds = [...new Set(usable.flatMap(edge => [edge.sourceDeviceId, edge.targetDeviceId]))];
-      if (deviceIds.length === 0) return { edges: 0, created: 0, conflicts: [], unmatched: [] };
-
-      const rows = await tx.select({ id: devicePorts.id, deviceId: devicePorts.deviceId, name: devicePorts.name, label: devicePorts.label }).from(devicePorts).where(inArray(devicePorts.deviceId, deviceIds));
-      const ports = rows.flatMap(row => (row.deviceId ? [{ ...row, deviceId: row.deviceId }] : []));
-      const portIds = ports.map(port => port.id);
-      const existing = portIds.length === 0 ? [] : await tx.select({ id: cables.id, portAId: cables.portAId, portBId: cables.portBId, status: cables.status }).from(cables).where(or(inArray(cables.portAId, portIds), inArray(cables.portBId, portIds)));
-
-      const plan = planCableSuggestions(usable, ports, existing);
-      if (plan.suggestions.length > 0) {
-        await tx.insert(cables).values(plan.suggestions.map(item => ({ portAId: item.portAId, portBId: item.portBId, status: "suggested", source: "lldp" })));
-      }
-      return { edges: usable.length, created: plan.suggestions.length, conflicts: plan.conflicts, unmatched: plan.unmatched };
-    });
+    const result = await generateCableSuggestions(app.db);
     await logAudit(app.db, { userId: request.userId, action: "cable.suggest", resource: "cable", details: { edges: result.edges, created: result.created, conflicts: result.conflicts.length, unmatched: result.unmatched.length }, ipAddress: request.ip }, request);
     return reply.code(201).send(result);
   });
@@ -282,11 +266,8 @@ export async function cableRoutes(app: FastifyInstance) {
     if (!start) throw new HttpError(404, "Port not found");
     if (start.deviceId) await assertDeviceAccess(request, start.deviceId);
 
-    const [allPorts, allCables] = await Promise.all([
-      app.db.select({ id: devicePorts.id, pairedPortId: devicePorts.pairedPortId }).from(devicePorts),
-      app.db.select({ id: cables.id, portAId: cables.portAId, portBId: cables.portBId }).from(cables).where(eq(cables.status, "confirmed")),
-    ]);
-    const trace = traceCablePath(portId, allPorts, allCables);
+    const data = await loadTraceData(app.db, portId);
+    const trace = traceCablePath(portId, data.ports, data.cables);
     const details = await loadPortDetails(app.db, trace.hops.map(hop => hop.portId));
     const allowed = request.userDeviceIds === null ? null : new Set(request.userDeviceIds);
     const hops = trace.hops.map(hop => {

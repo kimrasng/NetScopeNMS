@@ -38,8 +38,10 @@ import { maintenanceWindowRoutes } from "./routes/maintenance-windows.js";
 import { apiKeyRoutes } from "./routes/api-keys.js";
 import { dashboardCrudRoutes } from "./routes/dashboards.js";
 import { topologyRoutes } from "./routes/topology.js";
+import { createSuggestionScheduler } from "./services/auto-suggestions.js";
 import { rackRoutes } from "./routes/racks.js";
 import { cableRoutes } from "./routes/cables.js";
+import { rackImportRoutes } from "./routes/rack-import.js";
 
 /**
  * Bootstrap the Fastify server with all plugins and routes.
@@ -136,6 +138,7 @@ async function main() {
   await app.register(topologyRoutes, { prefix: "/api/topology" });
   await app.register(rackRoutes, { prefix: "/api/racks" });
   await app.register(cableRoutes, { prefix: "/api/cables" });
+  await app.register(rackImportRoutes, { prefix: "/api/rack-import" });
   await app.register(deviceGroupRoutes, { prefix: "/api/device-groups" });
   await app.register(discoveryRoutes, { prefix: "/api/discovery" });
 
@@ -204,6 +207,7 @@ async function main() {
   trapReceiver.on("error", error => { health.traps = false; app.log.error({ err: error }, "Trap receiver failed"); });
   if (config.trapEnabled) { trapReceiver.start(); health.traps = true; }
   let discovery: DiscoveryEngine | undefined;
+  const suggestions = createSuggestionScheduler(app);
   if (config.discoveryEnabled) {
     discovery = new DiscoveryEngine({ redisUrl: config.redisUrl, databaseUrl: config.databaseUrl, discoveryInterval: config.discoveryInterval,
       onDiscovered: async ids => {
@@ -211,6 +215,7 @@ async function main() {
           await polling.syncDevice(id);
           await emitDeviceEvent(app, "topology:updated", id, { deviceId: id });
         }
+        if (config.cableSuggestionsAuto) suggestions.schedule(ids[0]);
       },
     });
     const started = discovery.start();
@@ -232,6 +237,7 @@ async function main() {
   const shutdown = async () => {
     if (stopping) return;
     stopping = true;
+    suggestions.cancel();
     await trapReceiver.stop();
     await new Promise<void>(resolve => io.close(() => resolve()));
     await app.close();
