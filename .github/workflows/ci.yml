@@ -127,6 +127,7 @@ jobs:
       - run: yarn test:e2e
         env:
           TEST_WEB_URL: http://localhost:3000
+          QA_BROWSER_PACE_MS: "3000"
       - name: Prepare legacy upgrade database
         run: node --input-type=module -e "import postgres from 'postgres'; const db=postgres(process.env.DATABASE_URL); await db.unsafe('CREATE DATABASE netpulse_upgrade'); await db.end();"
       - run: yarn test:upgrade
