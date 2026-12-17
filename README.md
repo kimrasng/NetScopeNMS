@@ -285,8 +285,10 @@ Direct development startup listens for traps on UDP 1162 by default. Docker fixe
 ### Rack and cabling
 
 - **Rack & cabling:** rack elevation (front/rear, U positions), passive equipment (patch panels, PDUs, blanking panels), device ports and cables, including paths through patch panels, and a cable path trace from any port.
-- **Cable suggestions:** LLDP neighbors become cable suggestions, generated manually or automatically after each discovery run (`CABLE_SUGGESTIONS_AUTO`). Operators approve or reject each suggestion. A device that lacks the LLDP local port table produces a suggestion marked **LLDP (inferred)**: its local port is derived from `ifIndex`, so verify it before approving.
-- **Verification tab:** every suggestion run is stored and lists conflicts between LLDP and confirmed cables, plus unregistered ports. The newest 100 runs within 30 days are kept.
+- **Cable suggestions:** LLDP neighbors become cable suggestions, generated manually or automatically after each discovery run (`CABLE_SUGGESTIONS_AUTO`). Operators approve or reject each suggestion. When a device does not implement the LLDP local port table, NetPulse treats the LLDP local port number as the interface `ifIndex` and uses the polled interface name. This holds on many vendors but not all, so check suggestions marked **LLDP (inferred)** before approving. If the interface name cannot be found, the link is reported as "local port unknown".
+- **Suggestion cleanup:** if discovery is disabled or devices cannot be polled for longer than `CABLE_SUGGESTION_MAX_AGE_DAYS`, the next generation run removes all pending (not yet approved) LLDP suggestions that are no longer backed by fresh LLDP data. Confirmed, rejected and manual cables are never removed. An invalid `CABLE_SUGGESTION_MAX_AGE_DAYS` falls back to 7 and logs a warning at startup.
+- **Verification tab:** suggestion runs are stored and list conflicts between LLDP and confirmed cables, plus unregistered ports. "LLDP links checked" counts fresh LLDP links (seen within the max age), including links whose local port is unknown. Unmatched reasons include "local port unknown": the device did not report which local port the link uses, so importing interfaces will not help. The newest 100 manual runs and newest 100 automatic runs are kept, and runs older than 30 days are deleted. An automatic run identical to the previous automatic run (nothing created or removed, same issues) is not stored.
+- **Scope restrictions:** users restricted to a device scope see only issues for devices in their scope. A conflicting cable whose other end is an out-of-scope device is shown as "Restricted", and global counts (links checked, created, removed) are hidden.
 - **CSV import:** placements and cables can be imported from CSV with a preview before anything is saved. See [CSV import formats](#csv-import-formats).
 - **Topology and AI:** the topology map has a physical cabling layer, and AI analysis is aware of rack location and cabling.
 
@@ -299,7 +301,7 @@ Import runs in two steps: `preview` validates every row without saving, and `com
 | Column | Meaning | Default |
 |---|---|---|
 | `rack` | Rack name (required). A rack is identified by site, room and name; it is created if missing. | none |
-| `site`, `room` | Optional location that scopes the rack name. | empty |
+| `site`, `room` | Optional location that scopes the rack name. Values are trimmed; blank (empty or whitespace) is stored as `NULL`, and all blank values count as equal. | blank |
 | `total_units` | Rack height in U (1–100); used only when the rack is new. | `42` |
 | `start_unit` | First U occupied, counted from 1 (required). | none |
 | `height_units` | Number of U occupied (1–100). | `1` |
@@ -375,10 +377,13 @@ The API, migration/seed tools and web configuration load root `.env` defaults. I
 
 ### Duplicate racks
 
-Migration 0008 makes rack names unique per site and room, treating an empty site or room as equal to another empty one. If your database already has duplicates, the migration stops with `Duplicate racks must be renamed or merged before upgrading: …` and changes nothing. List them with:
+Migration 0008 makes rack names unique per site and room. It first normalizes a blank site or room (empty or whitespace only) to `NULL`, then checks for duplicates, so `('A', NULL)` and `('A', '')` count as duplicates. If your database already has duplicates, the migration stops with `Duplicate racks must be renamed or merged before upgrading: …` and changes nothing. List them with (after trimming, as the migration does):
 
 ```sql
-SELECT site, room, name, count(*) FROM racks GROUP BY site, room, name HAVING count(*) > 1;
+SELECT NULLIF(btrim(site), '') AS site, NULLIF(btrim(room), '') AS room, name, count(*)
+FROM racks
+GROUP BY 1, 2, name
+HAVING count(*) > 1;
 ```
 
 Then resolve each group by renaming one rack:
@@ -387,7 +392,20 @@ Then resolve each group by renaming one rack:
 UPDATE racks SET name = 'A1-old' WHERE id = '…';
 ```
 
-or by merging it into the other. Overlapping U positions will conflict after the move, so fix those first:
+or by merging it into the other. The database does not prevent overlapping U positions, so moving units silently creates overlaps. They would surface later as `409 Units … are already occupied` when someone edits either unit in the UI. Before moving anything, list the overlaps between the two racks (`both` overlaps either face; the same face overlaps with itself):
+
+```sql
+SELECT a.id AS keep_unit, b.id AS remove_unit, a.face AS keep_face, b.face AS remove_face,
+       a.start_unit AS keep_start, a.height_units AS keep_height,
+       b.start_unit AS remove_start, b.height_units AS remove_height
+FROM rack_units a
+JOIN rack_units b ON a.rack_id = '<keep>' AND b.rack_id = '<remove>'
+WHERE (a.face = b.face OR a.face = 'both' OR b.face = 'both')
+  AND a.start_unit <= b.start_unit + b.height_units - 1
+  AND b.start_unit <= a.start_unit + a.height_units - 1;
+```
+
+If it returns rows, move or resize the conflicting units first. Then merge:
 
 ```sql
 UPDATE rack_units SET rack_id = '<keep>' WHERE rack_id = '<remove>';
@@ -452,7 +470,7 @@ The checked-in Compose file is a starting configuration, not a separate hardened
 | `DISCOVERY_ENABLED` | Enable scheduled discovery | `true` |
 | `DISCOVERY_INTERVAL` | Discovery interval in seconds | `3600` |
 | `CABLE_SUGGESTIONS_AUTO` | Create LLDP cable suggestions after each discovery run | `true` |
-| `CABLE_SUGGESTION_MAX_AGE_DAYS` | LLDP links not seen for this many days no longer support suggestions; their pending suggestions are removed on the next run | `7` |
+| `CABLE_SUGGESTION_MAX_AGE_DAYS` | LLDP links not seen for this many days no longer support suggestions; their pending suggestions are removed on the next run. Must be a positive integer; otherwise 7 is used and a warning is logged at startup | `7` |
 | `NODE_ENV` | Runtime mode | `development` |
 
 Configure **AI providers and notification channels in the web UI**; legacy `ANTHROPIC_API_KEY`, `SMTP_*`, Telegram and other transport environment fields do not create usable providers/channels. Jira and Kakao adapters are not provided.

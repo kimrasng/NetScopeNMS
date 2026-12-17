@@ -285,8 +285,10 @@ AI 공급자는 웹 UI에서 저장한 활성 설정 중에서 선택합니다. 
 ### 랙과 케이블링
 
 - **랙·케이블링:** 랙 입면도(전면/후면, U 위치), 패시브 장비(패치 패널, PDU, 블랭킹 패널), 장비 포트와 케이블(패치 패널을 거치는 경로 포함), 임의 포트에서 시작하는 케이블 경로 추적.
-- **케이블 추천:** LLDP 이웃 정보로 케이블 추천을 만듭니다. 수동으로 생성하거나 탐색 후 자동으로 생성할 수 있으며(`CABLE_SUGGESTIONS_AUTO`), 운영자가 추천마다 승인하거나 거부합니다. 장비가 LLDP 로컬 포트 테이블을 제공하지 않으면 **LLDP (inferred)** 로 표시된 추천이 만들어집니다. 이때 로컬 포트는 `ifIndex`에서 유추한 값이므로 승인 전에 확인하세요.
-- **검증 탭:** 추천 실행마다 결과를 저장하며, LLDP와 확정 케이블 간의 충돌과 등록되지 않은 포트를 보여줍니다. 30일 이내의 최신 100개 실행만 보관합니다.
+- **케이블 추천:** LLDP 이웃 정보로 케이블 추천을 만듭니다. 수동으로 생성하거나 탐색 후 자동으로 생성할 수 있으며(`CABLE_SUGGESTIONS_AUTO`), 운영자가 추천마다 승인하거나 거부합니다. 장비가 LLDP 로컬 포트 테이블을 제공하지 않으면 **LLDP (inferred)** 로 표시된 추천이 만들어집니다. 장비가 LLDP 로컬 포트 테이블을 구현하지 않으면 NetPulse는 LLDP 로컬 포트 번호를 인터페이스 `ifIndex`로 간주하고 폴링한 인터페이스 이름을 사용합니다. 많은 벤더에서 맞지만 전부는 아니므로, **LLDP (inferred)** 로 표시된 추천은 승인 전에 반드시 확인하세요. 인터페이스 이름을 찾지 못하면 해당 링크는 "로컬 포트 알 수 없음(local port unknown)"으로 보고됩니다.
+- **추천 정리:** 탐색이 비활성화되었거나 `CABLE_SUGGESTION_MAX_AGE_DAYS`보다 오래 장비를 폴링하지 못하면, 다음 생성 실행에서 최신 LLDP 데이터의 뒷받침이 없는 대기 중(아직 승인되지 않은) LLDP 추천을 모두 삭제합니다. 확정·거부된 케이블과 수동 케이블은 삭제하지 않습니다. `CABLE_SUGGESTION_MAX_AGE_DAYS` 값이 올바르지 않으면 7로 대체하고 시작 시 경고를 기록합니다.
+- **검증 탭:** 추천 실행 결과를 저장하며, LLDP와 확정 케이블 간의 충돌과 등록되지 않은 포트를 보여줍니다. "확인한 LLDP 링크"는 최대 보관 기간 이내에 확인된 최신 LLDP 링크 수이며 로컬 포트를 알 수 없는 링크도 포함합니다. 매칭 실패 사유에는 "로컬 포트 알 수 없음(local port unknown)"이 있으며, 장비가 링크의 로컬 포트를 보고하지 않았다는 뜻이므로 인터페이스를 가져와도 해결되지 않습니다. 수동 실행 최신 100개와 자동 실행 최신 100개를 각각 보관하고 30일이 지난 실행은 삭제합니다. 직전 자동 실행과 동일한(생성·삭제 없음, 이슈 동일) 자동 실행은 저장하지 않습니다.
+- **범위 제한:** 장비 범위가 제한된 사용자는 자신의 범위에 있는 장비의 이슈만 봅니다. 반대쪽 끝이 범위 밖 장비인 충돌 케이블은 "Restricted"로 표시되며, 전체 집계(확인·생성·삭제된 링크 수)는 숨겨집니다.
 - **CSV 가져오기:** 배치와 케이블을 CSV로 가져오며, 저장 전에 미리보기로 검증합니다. [CSV 가져오기 형식](#csv-가져오기-형식)을 참고하세요.
 - **토폴로지와 AI:** 토폴로지 지도에 물리 케이블 계층이 있으며, AI 분석은 랙 위치와 케이블링을 함께 고려합니다.
 
@@ -299,7 +301,7 @@ AI 공급자는 웹 UI에서 저장한 활성 설정 중에서 선택합니다. 
 | 컬럼 | 의미 | 기본값 |
 |---|---|---|
 | `rack` | 랙 이름(필수). 랙은 site, room, 이름으로 식별하며 없으면 새로 만듭니다. | 없음 |
-| `site`, `room` | 랙 이름의 범위를 정하는 선택적 위치. | 빈 값 |
+| `site`, `room` | 랙 이름의 범위를 정하는 선택적 위치. 앞뒤 공백을 제거하며, 공백(빈 문자열 또는 공백 문자뿐인 값)은 `NULL`로 저장되고 모든 공백 값은 서로 같은 값으로 취급합니다. | 공백 |
 | `total_units` | 랙 높이(U, 1–100). 새 랙을 만들 때만 사용합니다. | `42` |
 | `start_unit` | 차지하는 첫 U, 1부터 시작(필수). | 없음 |
 | `height_units` | 차지하는 U 수(1–100). | `1` |
@@ -375,10 +377,13 @@ API, 마이그레이션·시드 도구와 웹 설정은 루트 `.env`의 기본�
 
 ### 중복 랙 (Duplicate racks)
 
-마이그레이션 0008은 랙 이름을 site와 room 단위로 고유하게 만들며, 비어 있는 site·room은 서로 같은 값으로 취급합니다. 이미 중복이 있으면 마이그레이션이 `Duplicate racks must be renamed or merged before upgrading: …` 메시지와 함께 중단되고 아무것도 변경하지 않습니다. 다음 쿼리로 중복을 확인하세요.
+마이그레이션 0008은 랙 이름을 site와 room 단위로 고유하게 만듭니다. 먼저 공백(빈 문자열 또는 공백 문자뿐인 값)인 site·room을 `NULL`로 정규화한 다음 중복을 검사하므로 `('A', NULL)`과 `('A', '')`는 중복으로 취급합니다. 이미 중복이 있으면 마이그레이션이 `Duplicate racks must be renamed or merged before upgrading: …` 메시지와 함께 중단되고 아무것도 변경하지 않습니다. 다음 쿼리로 중복을 확인하세요(마이그레이션처럼 공백을 제거해 비교합니다).
 
 ```sql
-SELECT site, room, name, count(*) FROM racks GROUP BY site, room, name HAVING count(*) > 1;
+SELECT NULLIF(btrim(site), '') AS site, NULLIF(btrim(room), '') AS room, name, count(*)
+FROM racks
+GROUP BY 1, 2, name
+HAVING count(*) > 1;
 ```
 
 각 그룹은 랙 하나의 이름을 바꾸어 해결합니다.
@@ -387,7 +392,20 @@ SELECT site, room, name, count(*) FROM racks GROUP BY site, room, name HAVING co
 UPDATE racks SET name = 'A1-old' WHERE id = '…';
 ```
 
-또는 다른 랙에 병합합니다. 이동 후 U 위치가 겹치면 충돌하므로 먼저 해결해야 합니다.
+또는 다른 랙에 병합합니다. 데이터베이스는 U 위치가 겹치는 것을 막지 않으므로, 장비를 이동하면 아무 오류 없이 겹침이 생깁니다. 이 겹침은 나중에 UI에서 어느 한쪽 장비를 수정할 때 `409 Units … are already occupied` 오류로 드러납니다. 이동하기 전에 두 랙 사이의 겹침을 먼저 조회하세요(`both`는 전면·후면 모두와 겹치고, 같은 면끼리도 겹칩니다).
+
+```sql
+SELECT a.id AS keep_unit, b.id AS remove_unit, a.face AS keep_face, b.face AS remove_face,
+       a.start_unit AS keep_start, a.height_units AS keep_height,
+       b.start_unit AS remove_start, b.height_units AS remove_height
+FROM rack_units a
+JOIN rack_units b ON a.rack_id = '<keep>' AND b.rack_id = '<remove>'
+WHERE (a.face = b.face OR a.face = 'both' OR b.face = 'both')
+  AND a.start_unit <= b.start_unit + b.height_units - 1
+  AND b.start_unit <= a.start_unit + a.height_units - 1;
+```
+
+결과가 있으면 겹치는 장비의 위치를 옮기거나 크기를 조정한 뒤 병합하세요.
 
 ```sql
 UPDATE rack_units SET rack_id = '<keep>' WHERE rack_id = '<remove>';
@@ -452,7 +470,7 @@ docker compose up -d api web
 | `DISCOVERY_ENABLED` | 주기적 탐색 활성화 | `true` |
 | `DISCOVERY_INTERVAL` | 탐색 주기, 초 단위 | `3600` |
 | `CABLE_SUGGESTIONS_AUTO` | 탐색 후 LLDP 케이블 추천 자동 생성 | `true` |
-| `CABLE_SUGGESTION_MAX_AGE_DAYS` | 이 일수 동안 확인되지 않은 LLDP 링크는 더 이상 추천의 근거가 되지 않으며, 해당 대기 추천은 다음 실행에서 삭제 | `7` |
+| `CABLE_SUGGESTION_MAX_AGE_DAYS` | 이 일수 동안 확인되지 않은 LLDP 링크는 더 이상 추천의 근거가 되지 않으며, 해당 대기 추천은 다음 실행에서 삭제. 양의 정수여야 하며, 그렇지 않으면 7을 사용하고 시작 시 경고를 기록 | `7` |
 | `NODE_ENV` | 실행 모드 | `development` |
 
 **AI 공급자와 알림 채널은 웹 UI에서 설정합니다.** 기존 `ANTHROPIC_API_KEY`, `SMTP_*`, Telegram 등의 환경 변수만으로 사용 가능한 공급자·채널이 생성되지는 않습니다. Jira와 Kakao 어댑터는 제공하지 않습니다.

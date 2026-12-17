@@ -492,9 +492,11 @@ export interface CableTrace {
   hops: CableTraceHop[];
 }
 
+export type SuggestionIssueReason = "port_in_use" | "port_not_found" | "same_port" | "inferred_port_unresolved" | "local_port_unknown";
+
 export interface SuggestionRunIssue {
   edgeId: string;
-  reason: string;
+  reason: SuggestionIssueReason;
   sourceDeviceId: string;
   targetDeviceId: string;
   sourceDeviceName: string | null;
@@ -506,15 +508,17 @@ export interface SuggestionRunIssue {
   portBId?: string;
   conflictingCableId?: string;
   conflictingPeer?: string | null;
+  conflictingPeerDeviceId?: string | null;
+  conflictingPeerRestricted?: boolean;
 }
 
 export interface SuggestionRun {
   id: string;
   trigger: "manual" | "auto";
   userId: string | null;
-  edges: number;
-  created: number;
-  removed: number;
+  edges: number | null;
+  created: number | null;
+  removed: number | null;
   conflictCount: number;
   unmatchedCount: number;
   createdAt: string;
@@ -526,7 +530,7 @@ export interface SuggestionRunDetail extends SuggestionRun {
 }
 
 export interface SuggestionResult {
-  runId: string;
+  runId: string | null;
   edges: number;
   created: number;
   removed: number;

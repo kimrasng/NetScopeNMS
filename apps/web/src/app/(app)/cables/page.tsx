@@ -77,6 +77,7 @@ export default function CablesPage() {
   const [generating, setGenerating] = useState(false);
   const [result, setResult] = useState<SuggestionResult | null>(null);
   const [focusRunId, setFocusRunId] = useState<string | null>(null);
+  const [verificationKey, setVerificationKey] = useState(0);
   const [resultError, setResultError] = useState("");
   const [adding, setAdding] = useState(false);
   const [portA, setPortA] = useState<string | null>(null);
@@ -89,7 +90,7 @@ export default function CablesPage() {
 
   const generate = async () => {
     setGenerating(true); setResultError(""); setResult(null);
-    try { const next = await apiPost<SuggestionResult>("/api/cables/suggestions/generate"); setResult(next); setFocusRunId(null); setActiveTab("suggestions"); bump(); }
+    try { const next = await apiPost<SuggestionResult>("/api/cables/suggestions/generate"); setResult(next); setFocusRunId(null); setVerificationKey(value => value + 1); setActiveTab("suggestions"); bump(); }
     catch (err) { setResultError(err instanceof Error ? err.message : t("Request failed")); }
     finally { setGenerating(false); }
   };
@@ -108,7 +109,7 @@ export default function CablesPage() {
 
   return <ContentLayout header={<Header variant="h1" description={t("Physical connections between devices and patch panels.")} actions={manage && <SpaceBetween direction="horizontal" size="xs"><Button loading={generating} onClick={() => void generate()}>{t("Generate suggestions from LLDP")}</Button><Button variant="primary" onClick={openAdd}>{t("Add cable")}</Button></SpaceBetween>}>{t("Cables")}</Header>}><SpaceBetween size="m">
     {resultError && <Alert type="error">{resultError}</Alert>}
-    {result && <Alert type={result.created > 0 ? "success" : "info"} dismissible onDismiss={() => setResult(null)} action={<Button onClick={() => { setFocusRunId(result.runId); setActiveTab("verification"); bump(); }}>{t("View details")}</Button>}>
+    {result && <Alert type={result.created > 0 ? "success" : "info"} dismissible onDismiss={() => setResult(null)} action={<Button onClick={() => { setFocusRunId(result.runId); setActiveTab("verification"); }}>{t("View details")}</Button>}>
       <SpaceBetween size="xxs">
         <span>{[
           `${t("LLDP links checked:")} ${result.edges}`,
@@ -123,7 +124,7 @@ export default function CablesPage() {
     <Tabs activeTabId={activeTab} onChange={({ detail }) => setActiveTab(detail.activeTabId)} tabs={[
       { id: "connections", label: t("Connections"), content: <CableTable key={`c-${revision}`} status="confirmed" manage={manage} onChanged={bump} /> },
       { id: "suggestions", label: t("Suggestions"), content: <CableTable key={`s-${revision}`} status="suggested" manage={manage} onChanged={bump} /> },
-      { id: "verification", label: t("Verification"), content: <SuggestionVerification key={`v-${revision}`} manage={manage} initialRunId={focusRunId} onChanged={bump} /> },
+      { id: "verification", label: t("Verification"), content: <SuggestionVerification key={`v-${verificationKey}`} manage={manage} selectedId={focusRunId} onSelectedChange={setFocusRunId} onChanged={bump} /> },
     ]} />
     <Modal visible={adding} onDismiss={() => setAdding(false)} header={t("Add cable")} footer={<SpaceBetween direction="horizontal" size="xs"><Button variant="link" disabled={busy} onClick={() => setAdding(false)}>{t("common.cancel")}</Button><Button variant="primary" loading={busy} onClick={create}>{t("Add cable")}</Button></SpaceBetween>}>
       <SpaceBetween size="m">
