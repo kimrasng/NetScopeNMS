@@ -7,7 +7,7 @@ import { notificationChannels, notifications, incidents } from "@netpulse/shared
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { pagination, pageResult } from "../services/validation.js";
 import { deviceScope } from "../services/access.js";
-import { deliverRecord } from "../services/delivery.js";
+import { processRecord } from "../services/delivery.js";
 import { notificationTransportSchema } from "@netpulse/notification";
 
 const channelSchema = z.object({ name: z.string().min(1), type: z.enum(["email", "telegram", "discord", "slack", "sms", "pagerduty", "webhook", "in_app"]), config: z.record(z.unknown()), enabled: z.boolean().default(true) });
@@ -51,8 +51,8 @@ export async function notificationRoutes(app: FastifyInstance) {
     const channel = await app.db.query.notificationChannels.findFirst({ where: eq(notificationChannels.id, channelId) });
     if (!channel) return reply.code(404).send({ error: "Channel not found" });
     const payload = { deviceName: "Test Device", deviceIp: "192.0.2.1", alertType: "Test Alert", severity: "low", timestamp: new Date().toISOString(), metricValue: "0", incidentUrl: `${process.env.WEB_ORIGIN ?? "http://localhost:3000"}/notifications`, incidentId: randomUUID(), event: "test" };
-    const [record] = await app.db.insert(notifications).values({ channelId, channelType: channel.type, payload }).returning();
-    await deliverRecord(app, record.id);
+    const [record] = await app.db.insert(notifications).values({ channelId, channelType: channel.type, payload, status: "sending", attempts: 1, nextAttemptAt: new Date(Date.now() + 60000) }).returning();
+    await processRecord(app, record);
     const result = await app.db.query.notifications.findFirst({ where: eq(notifications.id, record.id) });
     if (result?.status !== "sent") return reply.code(502).send({ error: result?.error ?? "Delivery failed", notificationId: record.id });
     return { ok: true, notificationId: record.id };
