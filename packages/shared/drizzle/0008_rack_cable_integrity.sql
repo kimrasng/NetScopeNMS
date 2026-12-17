@@ -1,3 +1,7 @@
+UPDATE "racks" SET "site" = NULL WHERE btrim("site") = '';
+--> statement-breakpoint
+UPDATE "racks" SET "room" = NULL WHERE btrim("room") = '';
+--> statement-breakpoint
 DO $$
 DECLARE duplicates text;
 BEGIN

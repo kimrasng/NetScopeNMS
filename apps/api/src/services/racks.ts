@@ -23,6 +23,12 @@ export function findUnitConflict(existing: UnitSpan[], candidate: UnitSpan) {
   return existing.find(span => span.id !== candidate.id && unitsOverlap(span, candidate));
 }
 
+export function occupiedMessage(span: Pick<UnitSpan, "startUnit" | "heightUnits">, by = "") {
+  const end = unitEnd(span);
+  const subject = end === span.startUnit ? `Unit ${span.startUnit} is` : `Units ${span.startUnit}-${end} are`;
+  return `${subject} already occupied${by}`;
+}
+
 export function fitsInRack(span: UnitSpan, totalUnits: number) {
   return span.startUnit >= 1 && unitEnd(span) <= totalUnits;
 }

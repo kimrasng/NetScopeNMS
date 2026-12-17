@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { findUnitConflict, fitsInRack, generatePatchPanelPorts, isUniqueViolation, traceCablePath, unitsOverlap, type UnitSpan } from "../services/racks.js";
+import { rackSchema } from "../routes/racks.js";
+import { findUnitConflict, fitsInRack, generatePatchPanelPorts, isUniqueViolation, occupiedMessage, traceCablePath, unitsOverlap, type UnitSpan } from "../services/racks.js";
 
 const span = (startUnit: number, heightUnits: number, face: UnitSpan["face"] = "front", id?: string): UnitSpan => ({ id, startUnit, heightUnits, face });
 
@@ -97,5 +98,28 @@ describe("Unique violation detection", () => {
     expect(isUniqueViolation({ ...violation, code: "23503" }, "racks_site_room_name_unique")).toBe(false);
     expect(isUniqueViolation(null, "racks_site_room_name_unique")).toBe(false);
     expect(isUniqueViolation("23505", "racks_site_room_name_unique")).toBe(false);
+  });
+});
+
+describe("Occupied message", () => {
+  it("uses singular wording for a single unit", () => {
+    expect(occupiedMessage(span(3, 1))).toBe("Unit 3 is already occupied");
+    expect(occupiedMessage(span(5, 2))).toBe("Units 5-6 are already occupied");
+    expect(occupiedMessage(span(1, 2), " by line 2")).toBe("Units 1-2 are already occupied by line 2");
+  });
+});
+
+describe("Rack schema normalization", () => {
+  it("turns empty or blank site and room into null and trims text", () => {
+    expect(rackSchema.parse({ name: "  R-A ", site: "", room: "   " })).toMatchObject({ name: "R-A", site: null, room: null });
+    expect(rackSchema.parse({ name: "R-A", site: " DC1 ", room: null })).toMatchObject({ site: "DC1", room: null });
+    expect(rackSchema.parse({ name: "R-A" }).site).toBeUndefined();
+  });
+
+  it("normalizes partial updates and rejects blank names", () => {
+    expect(rackSchema.partial().parse({ site: "" })).toEqual({ site: null });
+    expect(rackSchema.partial().parse({ room: " Room 1 " })).toEqual({ room: "Room 1" });
+    expect(rackSchema.safeParse({ name: "   " }).success).toBe(false);
+    expect(rackSchema.partial().safeParse({ name: " " }).success).toBe(false);
   });
 });

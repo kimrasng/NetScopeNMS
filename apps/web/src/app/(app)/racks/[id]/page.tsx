@@ -24,6 +24,7 @@ import { PortsTable } from "@/components/racks/ports-table";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { translateApiMessage } from "@/lib/api-error-message";
 import { canManageRacks } from "@/lib/permissions";
 import { apiDelete, apiPost, apiPut } from "@/lib/api";
 import { unitLabelRange } from "@/lib/rack-layout";
@@ -79,27 +80,27 @@ export default function RackDetailPage() {
       if (form.id) await apiPut(`/api/racks/units/${form.id}`, { startUnit, heightUnits, face: form.face, ...(form.kind !== "device" ? { label: form.label.trim() } : {}) });
       else await apiPost(`/api/racks/${id}/units`, { kind: form.kind, deviceId: form.kind === "device" ? form.deviceId : null, label: form.kind === "device" ? null : form.label.trim(), startUnit, heightUnits, face: form.face });
       setForm(null); await refetch();
-    } catch (err) { setFormError(err instanceof Error ? err.message : t("Save failed")); }
+    } catch (err) { setFormError(err instanceof Error ? translateApiMessage(err.message, t) : t("Save failed")); }
     finally { setBusy(false); }
   };
   const remove = async () => {
     if (!deleting) return;
     setBusy(true); setFormError("");
     try { await apiDelete(`/api/racks/units/${deleting.id}`); if (selectedId === deleting.id) setSelectedId(null); setDeleting(null); await refetch(); }
-    catch (err) { setFormError(err instanceof Error ? err.message : t("Deletion failed")); }
+    catch (err) { setFormError(err instanceof Error ? translateApiMessage(err.message, t) : t("Deletion failed")); }
     finally { setBusy(false); }
   };
   const generatePorts = async (unit: RackUnit, count: number) => {
     setBusy(true); setPanelMessage(null);
     try { await apiPost(`/api/racks/units/${unit.id}/patch-panel-ports`, { count }); setPanelMessage({ type: "success", text: t("Patch panel ports created.") }); setPortsRevision(value => value + 1); await refetch(); }
-    catch (err) { setPanelMessage({ type: "error", text: err instanceof Error ? err.message : t("Save failed") }); }
+    catch (err) { setPanelMessage({ type: "error", text: err instanceof Error ? translateApiMessage(err.message, t) : t("Save failed") }); }
     finally { setBusy(false); }
   };
   const syncInterfaces = async (unit: RackUnit) => {
     if (!unit.deviceId) return;
     setBusy(true); setPanelMessage(null);
     try { const result = await apiPost<{ created: number }>(`/api/cables/devices/${unit.deviceId}/ports/sync-interfaces`); setPanelMessage({ type: "success", text: `${t("Ports created from interfaces:")} ${result.created}` }); setPortsRevision(value => value + 1); await refetch(); }
-    catch (err) { setPanelMessage({ type: "error", text: err instanceof Error ? err.message : t("Save failed") }); }
+    catch (err) { setPanelMessage({ type: "error", text: err instanceof Error ? translateApiMessage(err.message, t) : t("Save failed") }); }
     finally { setBusy(false); }
   };
   const [panelCount, setPanelCount] = useState("24");

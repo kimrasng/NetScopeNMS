@@ -20,6 +20,7 @@ import TextFilter from "@cloudscape-design/components/text-filter";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { translateApiMessage } from "@/lib/api-error-message";
 import { canManageRacks } from "@/lib/permissions";
 import { apiDelete, apiPost, apiPut } from "@/lib/api";
 import type { Rack } from "@/lib/types";
@@ -52,14 +53,14 @@ export default function RacksPage() {
     setBusy(true); setFormError(""); setNameError(""); setUnitsError("");
     const body = { name: editing.name.trim(), site: editing.site.trim() || null, room: editing.room.trim() || null, totalUnits, descendingUnits: editing.descendingUnits, notes: editing.notes.trim() || null };
     try { if (editing.id) await apiPut(`/api/racks/${editing.id}`, body); else await apiPost("/api/racks", body); setEditing(null); await refetch(); }
-    catch (err) { setFormError(err instanceof Error ? t(err.message) : t("Save failed")); }
+    catch (err) { setFormError(err instanceof Error ? translateApiMessage(err.message, t) : t("Save failed")); }
     finally { setBusy(false); }
   };
   const remove = async () => {
     if (!deleting) return;
     setBusy(true); setFormError("");
     try { await apiDelete(`/api/racks/${deleting.id}`); setDeleting(null); await refetch(); }
-    catch (err) { setFormError(err instanceof Error ? t(err.message) : t("Deletion failed")); }
+    catch (err) { setFormError(err instanceof Error ? translateApiMessage(err.message, t) : t("Deletion failed")); }
     finally { setBusy(false); }
   };
 

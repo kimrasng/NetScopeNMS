@@ -19,6 +19,7 @@ import ColumnLayout from "@cloudscape-design/components/column-layout";
 import { useCollection } from "@cloudscape-design/collection-hooks";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { translateApiMessage } from "@/lib/api-error-message";
 import { canManageRacks } from "@/lib/permissions";
 import { apiPost } from "@/lib/api";
 import { canImport, templateCsv, templateFileName, type ImportKind, type ImportPreview, type ImportPreviewRow } from "@/lib/rack-import";
@@ -68,7 +69,7 @@ export default function RackImportPage() {
   const runPreview = async () => {
     setPreviewing(true); reset();
     try { setPreview(await apiPost<ImportPreview>("/api/rack-import/preview", { kind, csv })); }
-    catch (err) { setError(err instanceof Error ? t(err.message) : t("Request failed")); }
+    catch (err) { setError(err instanceof Error ? translateApiMessage(err.message, t) : t("Request failed")); }
     finally { setPreviewing(false); }
   };
 
@@ -77,7 +78,7 @@ export default function RackImportPage() {
     try {
       setResult(await apiPost<{ created: number; skipped: number }>("/api/rack-import/commit", { kind, csv }));
       setPreview(null);
-    } catch (err) { setError(err instanceof Error ? t(err.message) : t("Request failed")); }
+    } catch (err) { setError(err instanceof Error ? translateApiMessage(err.message, t) : t("Request failed")); }
     finally { setImporting(false); }
   };
 
@@ -131,7 +132,7 @@ export default function RackImportPage() {
       columnDefinitions={[
         { id: "line", header: t("Line"), cell: row => row.line, width: 80 },
         { id: "status", header: t("Status"), cell: status, width: 140 },
-        { id: "message", header: t("Message"), cell: row => row.message ? t(row.message) : "—" },
+        { id: "message", header: t("Message"), cell: row => row.message ? translateApiMessage(row.message, t) : "—" },
         { id: "data", header: t("Data"), cell: row => Object.values(row.data).filter(Boolean).join(" · ") },
       ]} />}
   </SpaceBetween></ContentLayout>;

@@ -15,6 +15,7 @@ import Badge from "@cloudscape-design/components/badge";
 import Link from "@cloudscape-design/components/link";
 import { useApi } from "@/hooks/use-api";
 import { useI18n } from "@/lib/i18n";
+import { translateApiMessage } from "@/lib/api-error-message";
 import { apiGet, apiPost, apiDelete } from "@/lib/api";
 import { unitLabelRange } from "@/lib/rack-layout";
 import type { CableTrace, DevicePortRow, PortDetail } from "@/lib/types";
@@ -62,7 +63,7 @@ export function PortsTable({ deviceId, rackUnitId, canEdit, actions, onChanged }
     try {
       await apiPost("/api/cables", { portAId: connecting.id, portBId: peerPortId, cableType: cableType.trim() || null, color: color.trim() || null, labelId: labelId.trim() || null, lengthMeters });
       setConnecting(null); await changed();
-    } catch (err) { setFormError(err instanceof Error ? err.message : t("Save failed")); }
+    } catch (err) { setFormError(err instanceof Error ? translateApiMessage(err.message, t) : t("Save failed")); }
     finally { setBusy(false); }
   };
   const act = async (port: DevicePortRow, action: "disconnect" | "approve" | "reject") => {
@@ -71,13 +72,13 @@ export function PortsTable({ deviceId, rackUnitId, canEdit, actions, onChanged }
     try {
       if (action === "disconnect") await apiDelete(`/api/cables/${port.cable.id}`); else await apiPost(`/api/cables/${port.cable.id}/${action}`);
       await changed();
-    } catch (err) { setFormError(err instanceof Error ? err.message : t("Save failed")); }
+    } catch (err) { setFormError(err instanceof Error ? translateApiMessage(err.message, t) : t("Save failed")); }
     finally { setBusy(false); }
   };
   const openTrace = async (port: DevicePortRow) => {
     setTrace({ port, result: null, error: "" });
     try { const result = await apiGet<CableTrace>(`/api/cables/trace/${port.id}`); setTrace({ port, result, error: "" }); }
-    catch (err) { setTrace({ port, result: null, error: err instanceof Error ? err.message : t("Request failed") }); }
+    catch (err) { setTrace({ port, result: null, error: err instanceof Error ? translateApiMessage(err.message, t) : t("Request failed") }); }
   };
 
   return (

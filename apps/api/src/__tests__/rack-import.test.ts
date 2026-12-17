@@ -121,6 +121,15 @@ describe("planPlacements", () => {
     expect(plan.rows[1].message).toBe("Units 1-2 are already occupied by line 2");
   });
 
+  it("uses singular wording when a single unit conflicts", () => {
+    const base = { rack: "A1", site: "HQ", room: "DC1" };
+    const plan = planPlacements(rows(
+      { ...base, start_unit: "3", device: "sw-1" },
+      { ...base, start_unit: "3", kind: "pdu", label: "pdu" },
+    ), baseSnapshot());
+    expect(plan.rows[1].message).toBe("Unit 3 is already occupied by line 2");
+  });
+
   it("does not let error rows occupy space", () => {
     const base = { rack: "A1", site: "HQ", room: "DC1" };
     const plan = planPlacements(rows(

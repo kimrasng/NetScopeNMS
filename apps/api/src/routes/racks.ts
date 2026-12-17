@@ -5,13 +5,17 @@ import { racks, rackUnits, devices, devicePorts } from "@netpulse/shared";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { assertDeviceAccess, HttpError } from "../services/access.js";
 import { bodySchema } from "../services/contracts.js";
-import { DUPLICATE_RACK_MESSAGE, findUnitConflict, fitsInRack, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace } from "../services/racks.js";
+import { DUPLICATE_RACK_MESSAGE, findUnitConflict, fitsInRack, occupiedMessage, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace } from "../services/racks.js";
 import { logAudit } from "./audit-logs.js";
 
-const rackSchema = z.object({
-  name: z.string().min(1).max(255),
-  site: z.string().max(255).nullable().optional(),
-  room: z.string().max(255).nullable().optional(),
+const optionalText = z.string().max(255).nullable().optional().transform(value => {
+  if (value === undefined) return undefined;
+  return value?.trim() || null;
+});
+export const rackSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  site: optionalText,
+  room: optionalText,
   totalUnits: z.number().int().min(1).max(100).default(42),
   descendingUnits: z.boolean().default(false),
   notes: z.string().max(2000).nullable().optional(),
@@ -61,7 +65,7 @@ async function assertPlacement(tx: Tx, rack: typeof racks.$inferSelect, span: { 
   if (!fitsInRack(span, rack.totalUnits)) throw new HttpError(400, `Placement exceeds the rack height of ${rack.totalUnits}U`);
   const existing = await tx.select({ id: rackUnits.id, startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face, label: rackUnits.label }).from(rackUnits).where(eq(rackUnits.rackId, rack.id));
   const conflict = findUnitConflict(existing.map(unit => ({ ...unit, face: unit.face as RackFace })), span);
-  if (conflict) throw new HttpError(409, `Units ${conflict.startUnit}-${conflict.startUnit + conflict.heightUnits - 1} are already occupied`);
+  if (conflict) throw new HttpError(409, occupiedMessage(conflict));
 }
 
 export async function rackRoutes(app: FastifyInstance) {
