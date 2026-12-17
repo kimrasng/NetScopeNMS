@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findUnitConflict, fitsInRack, generatePatchPanelPorts, traceCablePath, unitsOverlap, type UnitSpan } from "../services/racks.js";
+import { findUnitConflict, fitsInRack, generatePatchPanelPorts, isUniqueViolation, traceCablePath, unitsOverlap, type UnitSpan } from "../services/racks.js";
 
 const span = (startUnit: number, heightUnits: number, face: UnitSpan["face"] = "front", id?: string): UnitSpan => ({ id, startUnit, heightUnits, face });
 
@@ -78,5 +78,24 @@ describe("Patch panel port generation", () => {
       expect(pair?.pairKey).toBe(port.key);
       expect(pair?.side).not.toBe(port.side);
     }
+  });
+});
+
+describe("Unique violation detection", () => {
+  const violation = { code: "23505", constraint_name: "racks_site_room_name_unique" };
+
+  it("matches a postgres error by code and constraint", () => {
+    expect(isUniqueViolation(violation, "racks_site_room_name_unique")).toBe(true);
+  });
+
+  it("matches an error wrapped in a cause chain", () => {
+    expect(isUniqueViolation(new Error("Failed query", { cause: violation }), "racks_site_room_name_unique")).toBe(true);
+  });
+
+  it("ignores other constraints, codes, and non-objects", () => {
+    expect(isUniqueViolation(violation, "other_unique")).toBe(false);
+    expect(isUniqueViolation({ ...violation, code: "23503" }, "racks_site_room_name_unique")).toBe(false);
+    expect(isUniqueViolation(null, "racks_site_room_name_unique")).toBe(false);
+    expect(isUniqueViolation("23505", "racks_site_room_name_unique")).toBe(false);
   });
 });

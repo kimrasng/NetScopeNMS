@@ -369,9 +369,39 @@ export const topologyEdges = pgTable("topology_edges", {
   targetPort: varchar("target_port", { length: 255 }),
   localPort: varchar("local_port", { length: 255 }),
   remotePort: varchar("remote_port", { length: 255 }),
+  localPortInferred: boolean("local_port_inferred").notNull().default(false),
   discoveryMethod: varchar("discovery_method", { length: 20 }).notNull().default("manual"),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [unique("topology_edges_connection_unique").on(table.sourceDeviceId, table.targetDeviceId, table.sourcePort)]);
+
+// ─── Cable Suggestion Runs ───────────────────────────
+export interface SuggestionRunIssue {
+  edgeId: string;
+  reason: string;
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  sourceDeviceName: string | null;
+  targetDeviceName: string | null;
+  localPort: string | null;
+  remotePort: string | null;
+  inferred: boolean;
+  portAId?: string;
+  portBId?: string;
+  conflictingCableId?: string;
+  conflictingPeer?: string | null;
+}
+
+export const cableSuggestionRuns = pgTable("cable_suggestion_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  trigger: varchar("trigger", { length: 10 }).notNull(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  edges: integer("edges").notNull().default(0),
+  created: integer("created").notNull().default(0),
+  removed: integer("removed").notNull().default(0),
+  conflicts: jsonb("conflicts").$type<SuggestionRunIssue[]>().notNull().default([]),
+  unmatched: jsonb("unmatched").$type<SuggestionRunIssue[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [index("cable_suggestion_runs_created_idx").on(table.createdAt)]);
 
 // ─── Racks & Cabling ─────────────────────────────────
 export const racks = pgTable("racks", {
@@ -385,7 +415,7 @@ export const racks = pgTable("racks", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [
-  unique("racks_site_room_name_unique").on(table.site, table.room, table.name),
+  unique("racks_site_room_name_unique").on(table.site, table.room, table.name).nullsNotDistinct(),
   check("racks_total_units_check", sql`${table.totalUnits} between 1 and 100`),
 ]);
 
