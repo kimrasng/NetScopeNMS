@@ -267,13 +267,13 @@ export async function cableRoutes(app: FastifyInstance) {
       app.db.select().from(cableSuggestionRuns).orderBy(desc(cableSuggestionRuns.createdAt)).limit(limit).offset(offset),
       app.db.select({ total: sql<number>`count(*)` }).from(cableSuggestionRuns),
     ]);
-    return pageResult(rows.map(row => summarizeRun(row, request.userDeviceIds ?? null).summary), page, limit, Number(count.total));
+    return pageResult(rows.map(row => summarizeRun(row, request.userDeviceIds ?? null, request.userRole).summary), page, limit, Number(count.total));
   });
 
   app.get("/suggestion-runs/latest", { preHandler: [authenticate] }, async request => {
     const [row] = await app.db.select().from(cableSuggestionRuns).orderBy(desc(cableSuggestionRuns.createdAt)).limit(1);
     if (!row) return { data: null };
-    const { summary, conflicts, unmatched } = summarizeRun(row, request.userDeviceIds ?? null);
+    const { summary, conflicts, unmatched } = summarizeRun(row, request.userDeviceIds ?? null, request.userRole);
     return { data: { ...summary, conflicts, unmatched } };
   });
 
@@ -281,7 +281,7 @@ export async function cableRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     const [row] = await app.db.select().from(cableSuggestionRuns).where(eq(cableSuggestionRuns.id, id));
     if (!row) throw new HttpError(404, "Run not found");
-    const { summary, conflicts, unmatched } = summarizeRun(row, request.userDeviceIds ?? null);
+    const { summary, conflicts, unmatched } = summarizeRun(row, request.userDeviceIds ?? null, request.userRole);
     return { ...summary, conflicts, unmatched };
   });
 

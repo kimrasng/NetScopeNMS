@@ -389,6 +389,8 @@ export interface SuggestionRunIssue {
   portBId?: string;
   conflictingCableId?: string;
   conflictingPeer?: string | null;
+  conflictingPeerDeviceId?: string | null;
+  conflictingPeerRestricted?: boolean;
 }
 
 export const cableSuggestionRuns = pgTable("cable_suggestion_runs", {

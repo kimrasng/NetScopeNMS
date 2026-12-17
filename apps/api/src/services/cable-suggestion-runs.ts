@@ -3,16 +3,29 @@ import type { SuggestionRunIssue } from "@netpulse/shared";
 export const RUN_RETENTION_DAYS = 30;
 export const RUN_RETENTION_COUNT = 100;
 
+function maskConflictPeer(issue: SuggestionRunIssue, allowed: Set<string>): SuggestionRunIssue {
+  const hasPeer = issue.conflictingCableId !== undefined || issue.conflictingPeer !== undefined;
+  if (!hasPeer) return issue;
+  const peerDeviceId = issue.conflictingPeerDeviceId;
+  if (peerDeviceId === null) return issue;
+  if (peerDeviceId !== undefined && allowed.has(peerDeviceId)) return issue;
+  const { conflictingCableId: _cable, conflictingPeerDeviceId: _peer, ...rest } = issue;
+  return { ...rest, conflictingPeer: null, conflictingPeerRestricted: true };
+}
+
 export function filterIssuesByScope(issues: SuggestionRunIssue[], allowedDeviceIds: string[] | null): SuggestionRunIssue[] {
   if (allowedDeviceIds === null) return issues;
   const allowed = new Set(allowedDeviceIds);
-  return issues.filter(issue => allowed.has(issue.sourceDeviceId) && allowed.has(issue.targetDeviceId));
+  return issues
+    .filter(issue => allowed.has(issue.sourceDeviceId) && allowed.has(issue.targetDeviceId))
+    .map(issue => maskConflictPeer(issue, allowed));
 }
 
-export function selectRunsToPrune(runs: Array<{ id: string; createdAt: Date }>, now: Date, maxAgeDays = RUN_RETENTION_DAYS, keep = RUN_RETENTION_COUNT): string[] {
-  const cutoff = now.getTime() - maxAgeDays * 24 * 60 * 60 * 1000;
-  const newestFirst = [...runs].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  return newestFirst.filter((run, index) => index >= keep || run.createdAt.getTime() < cutoff).map(run => run.id);
+export function issueSignature(conflicts: SuggestionRunIssue[], unmatched: SuggestionRunIssue[]): string {
+  return [...conflicts, ...unmatched]
+    .map(issue => `${issue.reason}|${issue.edgeId}|${issue.portAId ?? ""}|${issue.portBId ?? ""}`)
+    .sort()
+    .join("\n");
 }
 
 export interface RunRow {
@@ -27,12 +40,32 @@ export interface RunRow {
   createdAt: Date;
 }
 
-export function summarizeRun(run: RunRow, allowedDeviceIds: string[] | null) {
+export interface RunSummary {
+  id: string;
+  trigger: string;
+  userId: string | null;
+  edges: number | null;
+  created: number | null;
+  removed: number | null;
+  conflictCount: number;
+  unmatchedCount: number;
+  createdAt: Date;
+}
+
+export function summarizeRun(run: RunRow, allowedDeviceIds: string[] | null, role?: string) {
+  const restricted = allowedDeviceIds !== null;
   const conflicts = filterIssuesByScope(run.conflicts, allowedDeviceIds);
   const unmatched = filterIssuesByScope(run.unmatched, allowedDeviceIds);
-  return {
-    summary: { id: run.id, trigger: run.trigger, userId: run.userId, edges: run.edges, created: run.created, removed: run.removed, conflictCount: conflicts.length, unmatchedCount: unmatched.length, createdAt: run.createdAt },
-    conflicts,
-    unmatched,
+  const summary: RunSummary = {
+    id: run.id,
+    trigger: run.trigger,
+    userId: role === "super_admin" || role === "admin" ? run.userId : null,
+    edges: restricted ? null : run.edges,
+    created: restricted ? null : run.created,
+    removed: restricted ? null : run.removed,
+    conflictCount: conflicts.length,
+    unmatchedCount: unmatched.length,
+    createdAt: run.createdAt,
   };
+  return { summary, conflicts, unmatched };
 }

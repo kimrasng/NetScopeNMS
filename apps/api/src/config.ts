@@ -12,9 +12,13 @@ function requireEnv(name: string, devFallback: string): string {
   return devFallback;
 }
 
-function positiveInt(value: string | undefined, fallback: number) {
+function positiveInt(value: string | undefined, fallback: number, name?: string) {
   const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+  if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  if (name && value !== undefined && value !== "") {
+    console.warn(`[config] Invalid ${name}="${value}": expected a positive integer, falling back to ${fallback}`);
+  }
+  return fallback;
 }
 
 export const config = {
@@ -31,7 +35,7 @@ export const config = {
   trapUsers: snmpV3Schema.array().parse(JSON.parse(process.env.SNMP_TRAP_USERS ?? "[]")),
   discoveryEnabled: process.env.DISCOVERY_ENABLED !== "false",
   cableSuggestionsAuto: process.env.CABLE_SUGGESTIONS_AUTO !== "false",
-  cableSuggestionMaxAgeDays: positiveInt(process.env.CABLE_SUGGESTION_MAX_AGE_DAYS, 7),
+  cableSuggestionMaxAgeDays: positiveInt(process.env.CABLE_SUGGESTION_MAX_AGE_DAYS, 7, "CABLE_SUGGESTION_MAX_AGE_DAYS"),
   discoveryInterval: Number(process.env.DISCOVERY_INTERVAL ?? 3600),
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || "",
   smtp: {

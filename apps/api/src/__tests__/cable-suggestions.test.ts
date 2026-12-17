@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizePortName, pairKey, planCableSuggestions, selectStaleSuggestions, type SuggestionCable, type SuggestionEdge, type SuggestionPort } from "../services/cable-suggestions.js";
+import { normalizePortName, pairKey, portOrNull, planCableSuggestions, selectStaleSuggestions, type SuggestionCable, type SuggestionEdge, type SuggestionPort } from "../services/cable-suggestions.js";
 
 const ports: SuggestionPort[] = [
   { id: "sw1-gi1", deviceId: "sw1", name: "GigabitEthernet1/0/1", label: null },
@@ -61,6 +61,13 @@ describe("Cable suggestion planning", () => {
     expect(result.unmatched).toEqual([{ edgeId: "e1", reason: "port_not_found", inferred: false }]);
   });
 
+  it("reports fresh edges without a local port and counts them", () => {
+    const result = plan([edge("e1", "sw1", "", "srv1", "eth0"), edge("e2", "sw1", "  ", "srv1", "eth0", { lastSeenAt: daysAgo(30) })]);
+    expect(result.suggestions).toEqual([]);
+    expect(result.unmatched).toEqual([{ edgeId: "e1", reason: "local_port_unknown", inferred: false }]);
+    expect(result.checkedEdges).toBe(1);
+  });
+
   it("only counts edges seen within the max age", () => {
     const fresh = plan([edge("e1", "sw1", "Gi1/0/1", "srv1", "eth0", { lastSeenAt: daysAgo(6) })]);
     expect(fresh.suggestions).toHaveLength(1);
@@ -95,5 +102,45 @@ describe("Cable suggestion planning", () => {
   it("reports unresolved inferred local ports separately", () => {
     const result = plan([edge("e1", "sw1", "Gi1/0/9", "srv1", "eth0", { localPortInferred: true })]);
     expect(result.unmatched).toEqual([{ edgeId: "e1", reason: "inferred_port_unresolved", inferred: true }]);
+  });
+
+  it("normalizes blank ports to null for issues", () => {
+    expect(portOrNull("")).toBeNull();
+    expect(portOrNull("  ")).toBeNull();
+    expect(portOrNull(undefined)).toBeNull();
+    expect(portOrNull("Gi1/0/3")).toBe("Gi1/0/3");
+  });
+
+  describe("existing cables for a pair", () => {
+    const e = edge("e1", "sw1", "Gi1/0/1", "srv1", "eth0");
+    const pair = { portAId: "sw1-gi1", portBId: "srv1-eth0" };
+    const other = { id: "c-other", portAId: "sw1-gi1", portBId: "srv2-nic", status: "confirmed" };
+
+    it("reports a conflict and drops support when a pending suggestion's port is taken", () => {
+      const result = plan([e], [{ id: "c1", ...pair, status: "suggested", source: "lldp" }, other]);
+      expect(result.conflicts).toEqual([{ edgeId: "e1", portAId: "sw1-gi1", portBId: "srv1-eth0", reason: "port_in_use", conflictingCableId: "c-other" }]);
+      expect(result.supportedPairs.has(pairKey("sw1-gi1", "srv1-eth0"))).toBe(false);
+      expect(result.suggestions).toEqual([]);
+    });
+
+    it("skips silently when the same pair is already confirmed", () => {
+      const result = plan([e], [{ id: "c1", ...pair, status: "confirmed", source: "lldp" }]);
+      expect(result.conflicts).toEqual([]);
+      expect(result.suggestions).toEqual([]);
+      expect(result.supportedPairs.has(pairKey("sw1-gi1", "srv1-eth0"))).toBe(true);
+    });
+
+    it("skips silently when the pair was rejected", () => {
+      const result = plan([e], [{ id: "c1", ...pair, status: "rejected", source: "lldp" }, other]);
+      expect(result.conflicts).toEqual([]);
+      expect(result.suggestions).toEqual([]);
+    });
+
+    it("keeps a pending suggestion whose ports are free without inserting a new one", () => {
+      const result = plan([e], [{ id: "c1", ...pair, status: "suggested", source: "lldp" }]);
+      expect(result.conflicts).toEqual([]);
+      expect(result.suggestions).toEqual([]);
+      expect(result.supportedPairs.has(pairKey("sw1-gi1", "srv1-eth0"))).toBe(true);
+    });
   });
 });

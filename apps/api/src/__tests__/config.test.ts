@@ -77,6 +77,39 @@ describe("Config", () => {
     expect(config.corsOrigin).toBe("http://localhost:3000");
   });
 
+  it("accepts a valid CABLE_SUGGESTION_MAX_AGE_DAYS without warning", async () => {
+    process.env.NODE_ENV = "development";
+    process.env.CABLE_SUGGESTION_MAX_AGE_DAYS = "14";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const { config } = await import("../config.js");
+    expect(config.cableSuggestionMaxAgeDays).toBe(14);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it.each(["abc", "0", "-3", "2.5"])("falls back to 7 and warns for invalid CABLE_SUGGESTION_MAX_AGE_DAYS=%s", async value => {
+    process.env.NODE_ENV = "development";
+    process.env.CABLE_SUGGESTION_MAX_AGE_DAYS = value;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const { config } = await import("../config.js");
+    expect(config.cableSuggestionMaxAgeDays).toBe(7);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`CABLE_SUGGESTION_MAX_AGE_DAYS="${value}"`));
+    warn.mockRestore();
+  });
+
+  it("defaults CABLE_SUGGESTION_MAX_AGE_DAYS to 7 silently when unset", async () => {
+    process.env.NODE_ENV = "development";
+    delete process.env.CABLE_SUGGESTION_MAX_AGE_DAYS;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const { config } = await import("../config.js");
+    expect(config.cableSuggestionMaxAgeDays).toBe(7);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it("defaults Redis URL to localhost:6379", async () => {
     process.env.NODE_ENV = "development";
     delete process.env.REDIS_URL;

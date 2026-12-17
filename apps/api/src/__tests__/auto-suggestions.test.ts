@@ -42,6 +42,16 @@ describe("Automatic cable suggestion scheduling", () => {
     expect(audit).toHaveBeenCalledWith(app.db, expect.objectContaining({ details: expect.objectContaining({ removed: 2 }) }));
   });
 
+  it("includes removals in the realtime payload and tolerates unstored runs", async () => {
+    const { createSuggestionScheduler } = await import("../services/auto-suggestions.js");
+    const { emitDeviceEvent } = await import("../services/realtime.js");
+    generate.mockResolvedValue({ edges: 2, created: 0, removed: 2, runId: null, conflicts: [], unmatched: [] });
+    const scheduler = createSuggestionScheduler(app, 10);
+    scheduler.schedule("dev1");
+    await vi.advanceTimersByTimeAsync(20);
+    expect(emitDeviceEvent).toHaveBeenCalledWith(app, "topology:updated", "dev1", { cableSuggestions: 0, removed: 2 });
+  });
+
   it("can be cancelled and survives generation failures", async () => {
     const { createSuggestionScheduler } = await import("../services/auto-suggestions.js");
     const scheduler = createSuggestionScheduler(app, 10);
