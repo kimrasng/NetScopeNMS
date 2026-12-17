@@ -19,6 +19,7 @@ import { apiGet, apiPost, apiDelete } from "@/lib/api";
 import { unitLabelRange } from "@/lib/rack-layout";
 import type { CableTrace, DevicePortRow, PortDetail } from "@/lib/types";
 import { PortPicker } from "./port-picker";
+import { CableSourceBadge } from "./cable-source-badge";
 
 export function portEndpointText(port: PortDetail, t: (key: string) => string) {
   const owner = port.deviceName ?? port.unitLabel ?? t("Patch panel");
@@ -101,7 +102,7 @@ export function PortsTable({ deviceId, rackUnitId, canEdit, actions, onChanged }
             id: "cable", header: t("Cable"), cell: port => {
               if (!port.cable) return "—";
               const details = [port.cable.cableType, port.cable.color, port.cable.labelId, port.cable.lengthMeters ? `${port.cable.lengthMeters} m` : null].filter(Boolean).join(" · ");
-              return <SpaceBetween direction="horizontal" size="xs">{port.cable.status === "suggested" ? <Badge color="blue">{t("Suggested")}</Badge> : <StatusIndicator type="success">{t("Connected")}</StatusIndicator>}{details && <span>{details}</span>}</SpaceBetween>;
+              return <SpaceBetween direction="horizontal" size="xs">{port.cable.status === "suggested" ? <SpaceBetween direction="horizontal" size="xxs"><Badge color="blue">{t("Suggested")}</Badge>{port.cable.source === "lldp_inferred" && <CableSourceBadge source={port.cable.source} />}</SpaceBetween> : <StatusIndicator type="success">{t("Connected")}</StatusIndicator>}{details && <span>{details}</span>}</SpaceBetween>;
             },
           },
           {

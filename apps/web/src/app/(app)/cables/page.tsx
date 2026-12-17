@@ -9,12 +9,13 @@ import Button from "@cloudscape-design/components/button";
 import Alert from "@cloudscape-design/components/alert";
 import Box from "@cloudscape-design/components/box";
 import Modal from "@cloudscape-design/components/modal";
-import Badge from "@cloudscape-design/components/badge";
 import Input from "@cloudscape-design/components/input";
 import FormField from "@cloudscape-design/components/form-field";
 import Pagination from "@cloudscape-design/components/pagination";
 import { PortPicker } from "@/components/racks/port-picker";
 import { portEndpointText } from "@/components/racks/ports-table";
+import { CableSourceBadge } from "@/components/racks/cable-source-badge";
+import { SuggestionVerification } from "@/components/racks/suggestion-verification";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
@@ -60,7 +61,7 @@ function CableTable({ status, manage, onChanged }: { status: "confirmed" | "sugg
           { id: "a", header: t("End A"), cell: cable => end(cable, "portA") },
           { id: "b", header: t("End B"), cell: cable => end(cable, "portB") },
           { id: "type", header: t("Cable"), cell: cable => [cable.cableType, cable.color, cable.labelId, cable.lengthMeters ? `${cable.lengthMeters} m` : null].filter(Boolean).join(" · ") || "—" },
-          { id: "source", header: t("Origin"), cell: cable => cable.source === "lldp" ? <Badge color="blue">LLDP</Badge> : t("Entered manually") },
+          { id: "source", header: t("Origin"), cell: cable => <CableSourceBadge source={cable.source} /> },
         ]}
       />
     </SpaceBetween>
@@ -75,6 +76,7 @@ export default function CablesPage() {
   const [activeTab, setActiveTab] = useState("connections");
   const [generating, setGenerating] = useState(false);
   const [result, setResult] = useState<SuggestionResult | null>(null);
+  const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [resultError, setResultError] = useState("");
   const [adding, setAdding] = useState(false);
   const [portA, setPortA] = useState<string | null>(null);
@@ -87,7 +89,7 @@ export default function CablesPage() {
 
   const generate = async () => {
     setGenerating(true); setResultError(""); setResult(null);
-    try { const next = await apiPost<SuggestionResult>("/api/cables/suggestions/generate"); setResult(next); setActiveTab("suggestions"); bump(); }
+    try { const next = await apiPost<SuggestionResult>("/api/cables/suggestions/generate"); setResult(next); setFocusRunId(null); setActiveTab("suggestions"); bump(); }
     catch (err) { setResultError(err instanceof Error ? err.message : t("Request failed")); }
     finally { setGenerating(false); }
   };
@@ -106,15 +108,22 @@ export default function CablesPage() {
 
   return <ContentLayout header={<Header variant="h1" description={t("Physical connections between devices and patch panels.")} actions={manage && <SpaceBetween direction="horizontal" size="xs"><Button loading={generating} onClick={() => void generate()}>{t("Generate suggestions from LLDP")}</Button><Button variant="primary" onClick={openAdd}>{t("Add cable")}</Button></SpaceBetween>}>{t("Cables")}</Header>}><SpaceBetween size="m">
     {resultError && <Alert type="error">{resultError}</Alert>}
-    {result && <Alert type={result.created > 0 ? "success" : "info"} dismissible onDismiss={() => setResult(null)}>
-      {`${t("LLDP links checked:")} ${result.edges} · ${t("New suggestions:")} ${result.created}`}
-      {result.unmatched.length > 0 && ` · ${t("Ports not registered:")} ${result.unmatched.length}`}
-      {result.conflicts.length > 0 && ` · ${t("Conflicts with confirmed cables:")} ${result.conflicts.length}`}
-      {result.unmatched.length > 0 && <Box variant="small">{t("Import device interfaces as ports so LLDP links can be matched.")}</Box>}
+    {result && <Alert type={result.created > 0 ? "success" : "info"} dismissible onDismiss={() => setResult(null)} action={<Button onClick={() => { setFocusRunId(result.runId); setActiveTab("verification"); bump(); }}>{t("View details")}</Button>}>
+      <SpaceBetween size="xxs">
+        <span>{[
+          `${t("LLDP links checked:")} ${result.edges}`,
+          `${t("New suggestions:")} ${result.created}`,
+          result.removed > 0 ? `${t("Removed suggestions:")} ${result.removed}` : null,
+          result.unmatched.length > 0 ? `${t("Ports not registered:")} ${result.unmatched.length}` : null,
+          result.conflicts.length > 0 ? `${t("Conflicts with confirmed cables:")} ${result.conflicts.length}` : null,
+        ].filter(Boolean).join(" · ")}</span>
+        {result.unmatched.length > 0 && <Box variant="small" display="block">{t("Import device interfaces as ports so LLDP links can be matched.")}</Box>}
+      </SpaceBetween>
     </Alert>}
     <Tabs activeTabId={activeTab} onChange={({ detail }) => setActiveTab(detail.activeTabId)} tabs={[
       { id: "connections", label: t("Connections"), content: <CableTable key={`c-${revision}`} status="confirmed" manage={manage} onChanged={bump} /> },
       { id: "suggestions", label: t("Suggestions"), content: <CableTable key={`s-${revision}`} status="suggested" manage={manage} onChanged={bump} /> },
+      { id: "verification", label: t("Verification"), content: <SuggestionVerification key={`v-${revision}`} manage={manage} initialRunId={focusRunId} onChanged={bump} /> },
     ]} />
     <Modal visible={adding} onDismiss={() => setAdding(false)} header={t("Add cable")} footer={<SpaceBetween direction="horizontal" size="xs"><Button variant="link" disabled={busy} onClick={() => setAdding(false)}>{t("common.cancel")}</Button><Button variant="primary" loading={busy} onClick={create}>{t("Add cable")}</Button></SpaceBetween>}>
       <SpaceBetween size="m">

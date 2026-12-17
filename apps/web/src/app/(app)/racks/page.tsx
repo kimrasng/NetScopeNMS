@@ -52,14 +52,14 @@ export default function RacksPage() {
     setBusy(true); setFormError(""); setNameError(""); setUnitsError("");
     const body = { name: editing.name.trim(), site: editing.site.trim() || null, room: editing.room.trim() || null, totalUnits, descendingUnits: editing.descendingUnits, notes: editing.notes.trim() || null };
     try { if (editing.id) await apiPut(`/api/racks/${editing.id}`, body); else await apiPost("/api/racks", body); setEditing(null); await refetch(); }
-    catch (err) { setFormError(err instanceof Error ? err.message : t("Save failed")); }
+    catch (err) { setFormError(err instanceof Error ? t(err.message) : t("Save failed")); }
     finally { setBusy(false); }
   };
   const remove = async () => {
     if (!deleting) return;
     setBusy(true); setFormError("");
     try { await apiDelete(`/api/racks/${deleting.id}`); setDeleting(null); await refetch(); }
-    catch (err) { setFormError(err instanceof Error ? err.message : t("Deletion failed")); }
+    catch (err) { setFormError(err instanceof Error ? t(err.message) : t("Deletion failed")); }
     finally { setBusy(false); }
   };
 

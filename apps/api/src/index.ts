@@ -207,7 +207,7 @@ async function main() {
   trapReceiver.on("error", error => { health.traps = false; app.log.error({ err: error }, "Trap receiver failed"); });
   if (config.trapEnabled) { trapReceiver.start(); health.traps = true; }
   let discovery: DiscoveryEngine | undefined;
-  const suggestions = createSuggestionScheduler(app);
+  const suggestions = createSuggestionScheduler(app, 30_000, config.cableSuggestionMaxAgeDays);
   if (config.discoveryEnabled) {
     discovery = new DiscoveryEngine({ redisUrl: config.redisUrl, databaseUrl: config.databaseUrl, discoveryInterval: config.discoveryInterval,
       onDiscovered: async ids => {

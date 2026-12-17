@@ -156,6 +156,7 @@ Object.assign(consoleKo, {
   "Generate suggestions from LLDP": "LLDP에서 추천 생성", "Add cable": "케이블 추가", "Connections": "연결", "Suggestions": "추천", "Suggested connections": "추천 연결",
   "No suggestions. Generate suggestions from LLDP discovery.": "추천이 없습니다. LLDP 탐색 결과로 추천을 생성하세요.", "No cables recorded": "등록된 케이블이 없습니다.",
   "End A": "A 끝", "End B": "B 끝", "failed": "실패", "LLDP links checked:": "확인한 LLDP 링크:", "New suggestions:": "새 추천:",
+  "A rack with this name already exists in the same site and room": "같은 사이트와 전산실에 같은 이름의 랙이 이미 있습니다.",
   "Ports not registered:": "포트 미등록:", "Conflicts with confirmed cables:": "확정 케이블과 충돌:",
   "Import device interfaces as ports so LLDP links can be matched.": "LLDP 링크를 매칭하려면 장비 인터페이스를 포트로 먼저 가져오세요.",
   "rackUnit.device": "장비", "rackUnit.patch_panel": "패치패널", "rackUnit.pdu": "PDU", "rackUnit.blank": "블랭킹 패널", "rackUnit.other": "기타",
@@ -167,3 +168,19 @@ Object.assign(consoleEn, {
 });
 
 Object.assign(consoleKo, topologyPhysicalKo, rackImportKo);
+
+Object.assign(consoleKo, {
+  "Verification": "검증", "View details": "상세 보기", "Manual": "수동", "Automatic": "자동", "LLDP (inferred)": "LLDP (추정)",
+  "Inferred from the port number. Check before approving.": "포트 번호로 추정했습니다. 승인하기 전에 확인하세요.",
+  "Inferred": "추정", "Removed suggestions:": "제거된 추천:", "Conflicts": "충돌", "No conflicts": "충돌이 없습니다.",
+  "No verification runs yet. Run \"Generate suggestions from LLDP\" to check LLDP links.": "아직 검증 기록이 없습니다. \"LLDP에서 추천 생성\"을 실행해 LLDP 링크를 확인하세요.",
+  "Latest verification": "최근 검증", "Run": "실행", "Choose a run": "실행 기록 선택", "Loading...": "불러오는 중", "Run time": "실행 시각", "Trigger": "실행 방식",
+  "LLDP reports a link that disagrees with a confirmed cable.": "LLDP가 확정 케이블과 다른 연결을 보고했습니다.",
+  "LLDP sees": "LLDP 감지", "Confirmed cable": "확정 케이블", "Reason": "사유",
+  "Unregistered ports": "미등록 포트", "All LLDP ports are registered": "모든 LLDP 포트가 등록되어 있습니다.", "Device": "장비", "Port": "포트",
+  "Import interfaces as ports": "인터페이스를 포트로 가져오기",
+  "The port is already connected by a confirmed cable.": "포트가 이미 확정 케이블로 연결되어 있습니다.",
+  "The port is not registered on the device.": "장비에 등록되지 않은 포트입니다.",
+  "The local port was inferred from its port number and does not match a registered port.": "로컬 포트를 포트 번호로 추정했지만 등록된 포트와 일치하지 않습니다.",
+  "Both ends resolve to the same port.": "양쪽 끝이 같은 포트로 확인되었습니다.", "Unknown reason": "알 수 없는 사유",
+});
