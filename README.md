@@ -44,6 +44,7 @@ NetPulse monitors equipment through ICMP and SNMP; it does not forward productio
 | **Continuous monitoring** | Per-device polling schedules, reachability, latency, CPU, memory and interface throughput with historical metrics. |
 | **Incident response** | Device/group rules, flap suppression, recovery, acknowledgements, escalation channels and runbook links. |
 | **Network context** | LLDP/ARP discovery, an editable topology graph and geographic device maps. |
+| **Rack & cabling** | Rack elevations, patch panels and PDUs, device ports, cables, cable path trace, LLDP-based cable suggestions and CSV import. |
 | **AI assistance** | OpenAI, Gemini, Claude or a custom provider for RCA, chat, read-only data queries and narrative reports. |
 | **Notifications** | SMTP, Telegram, Discord, Slack, Twilio SMS, PagerDuty, webhook and in-app channels, with delivery history. |
 | **Operator console** | Next.js and AWS Cloudscape, system and custom dashboards, scoped reports and configuration diffs. |
@@ -281,6 +282,59 @@ Direct development startup listens for traps on UDP 1162 by default. Docker fixe
 - **Notification history:** status and errors for SMTP, Telegram, Discord, Slack, Twilio SMS, PagerDuty, webhook and in-app channels. Telegram links open the incident; acknowledgement happens in NetPulse.
 - **Administration:** seven-day JWTs, expiring/revocable API keys, email-bound invitations, role and scope enforcement, and mutation audit logs with credentials redacted.
 
+### Rack and cabling
+
+- **Rack & cabling:** rack elevation (front/rear, U positions), passive equipment (patch panels, PDUs, blanking panels), device ports and cables, including paths through patch panels, and a cable path trace from any port.
+- **Cable suggestions:** LLDP neighbors become cable suggestions, generated manually or automatically after each discovery run (`CABLE_SUGGESTIONS_AUTO`). Operators approve or reject each suggestion. A device that lacks the LLDP local port table produces a suggestion marked **LLDP (inferred)**: its local port is derived from `ifIndex`, so verify it before approving.
+- **Verification tab:** every suggestion run is stored and lists conflicts between LLDP and confirmed cables, plus unregistered ports. The newest 100 runs within 30 days are kept.
+- **CSV import:** placements and cables can be imported from CSV with a preview before anything is saved. See [CSV import formats](#csv-import-formats).
+- **Topology and AI:** the topology map has a physical cabling layer, and AI analysis is aware of rack location and cabling.
+
+#### CSV import formats
+
+Import runs in two steps: `preview` validates every row without saving, and `commit` applies the file all-or-nothing. A file may contain up to 5,000 rows. Headers are case-insensitive; `-` and spaces are treated as `_`.
+
+**Placements** (`rack,site,room,total_units,start_unit,height_units,face,kind,device,label,ports`). Required columns are `rack` and `start_unit`.
+
+| Column | Meaning | Default |
+|---|---|---|
+| `rack` | Rack name (required). A rack is identified by site, room and name; it is created if missing. | none |
+| `site`, `room` | Optional location that scopes the rack name. | empty |
+| `total_units` | Rack height in U (1–100); used only when the rack is new. | `42` |
+| `start_unit` | First U occupied, counted from 1 (required). | none |
+| `height_units` | Number of U occupied (1–100). | `1` |
+| `face` | `front`, `rear` or `both`. | `front` |
+| `kind` | `device`, `patch_panel`, `pdu`, `blank` or `other`. | `device` |
+| `device` | Device name or IP address. Required for `device` rows and not allowed for other kinds. | none |
+| `label` | Free text. Required for every non-device row. | empty |
+| `ports` | 1–96, `patch_panel` rows only. Creates paired front/rear ports (`1F`/`1R`, `2F`/`2R`, …). | none |
+
+The preview reports overlapping U positions, duplicate placements of the same device, placements beyond the rack height and unknown devices.
+
+```csv
+rack,site,room,total_units,start_unit,height_units,face,kind,device,label,ports
+A1,HQ,DC1,42,1,1,front,device,sw-core-1,,
+A1,HQ,DC1,,2,1,front,patch_panel,,PP1,24
+```
+
+**Cables** (`a_device,a_port,b_device,b_port,cable_type,color,label_id,length_m`). The first four columns are required.
+
+| Column | Meaning |
+|---|---|
+| `a_device`, `b_device` | Device name or IP address. For a patch panel, write `panel:<label>` using the panel's label. |
+| `a_port`, `b_port` | Port name, for example `Gi1/0/1`. Patch panel ports look like `1F` (front) or `1R` (rear). |
+| `cable_type`, `color` | Optional, up to 30 characters. |
+| `label_id` | Optional cable label, up to 100 characters. |
+| `length_m` | Optional length in meters, greater than 0 and at most 10000. |
+
+Device ports that do not exist yet are created automatically. A row identical to an existing confirmed cable is skipped, and a row matching a pending suggestion promotes it. A port that is already used by another confirmed cable, or by an earlier row in the same file, is an error.
+
+```csv
+a_device,a_port,b_device,b_port,cable_type,color,label_id,length_m
+sw-core-1,Gi1/0/1,panel:PP1,1F,cat6,blue,C-0001,2
+sw-core-1,Gi1/0/2,sw-access-1,Gi1/0/48,fiber,,,
+```
+
 ## Quick start
 
 ### Option A: run the application in Docker
@@ -318,6 +372,29 @@ Open http://localhost:3000 and complete the first-admin setup wizard. The API ru
 The API, migration/seed tools and web configuration load root `.env` defaults. Injected environment variables and application-local overrides take precedence. Changes to the root environment file invalidate Turbo build caches. Sample seeding is idempotent, uses TEST-NET addresses with polling disabled, and rejects production execution.
 
 `yarn db:migrate` applies checked-in migrations and initializes the metrics hypertable, indexes and Timescale policies. Upgrades preserve historical metrics; conflicting legacy interface/incident rows are retained in `migration_archives`. Take a database backup before upgrading a real installation.
+
+### Duplicate racks
+
+Migration 0008 makes rack names unique per site and room, treating an empty site or room as equal to another empty one. If your database already has duplicates, the migration stops with `Duplicate racks must be renamed or merged before upgrading: …` and changes nothing. List them with:
+
+```sql
+SELECT site, room, name, count(*) FROM racks GROUP BY site, room, name HAVING count(*) > 1;
+```
+
+Then resolve each group by renaming one rack:
+
+```sql
+UPDATE racks SET name = 'A1-old' WHERE id = '…';
+```
+
+or by merging it into the other. Overlapping U positions will conflict after the move, so fix those first:
+
+```sql
+UPDATE rack_units SET rack_id = '<keep>' WHERE rack_id = '<remove>';
+DELETE FROM racks WHERE id = '<remove>';
+```
+
+Rerun `yarn db:migrate` afterwards.
 
 ### First-run walkthrough
 
@@ -375,6 +452,7 @@ The checked-in Compose file is a starting configuration, not a separate hardened
 | `DISCOVERY_ENABLED` | Enable scheduled discovery | `true` |
 | `DISCOVERY_INTERVAL` | Discovery interval in seconds | `3600` |
 | `CABLE_SUGGESTIONS_AUTO` | Create LLDP cable suggestions after each discovery run | `true` |
+| `CABLE_SUGGESTION_MAX_AGE_DAYS` | LLDP links not seen for this many days no longer support suggestions; their pending suggestions are removed on the next run | `7` |
 | `NODE_ENV` | Runtime mode | `development` |
 
 Configure **AI providers and notification channels in the web UI**; legacy `ANTHROPIC_API_KEY`, `SMTP_*`, Telegram and other transport environment fields do not create usable providers/channels. Jira and Kakao adapters are not provided.
@@ -435,7 +513,10 @@ Roles are `super_admin`, `admin`, `operator` and `viewer`. Device operations and
 | `/devices`, `/device-groups` | Devices, interface/history data and groups |
 | `/incidents`, `/alert-rules`, `/maintenance-windows` | Lifecycle, RCA, comments, alert and maintenance configuration |
 | `/dashboard`, `/dashboards` | System aggregates and custom layouts/widgets |
-| `/topology`, `/discovery` | Scoped graph, positions, connections and discovery jobs |
+| `/topology`, `/discovery` | Scoped graph, positions, connections and discovery jobs. `GET /api/topology/graph` also returns `placements` and `physicalLinks` |
+| `/racks` | Rack CRUD, `GET /panels`, `GET /by-device/:deviceId`, `POST /:id/units`, `PUT\|DELETE /units/:unitId`, `POST /units/:unitId/patch-panel-ports` |
+| `/cables` | Cable list (filter by `status`) and CRUD, `POST /:id/approve\|reject`, `GET /trace/:portId`, ports (`GET\|POST /ports`, `DELETE /ports/:id`, `POST /devices/:deviceId/ports/sync-interfaces`), suggestions (`POST /suggestions/generate`, `GET /suggestion-runs`, `GET /suggestion-runs/latest`, `GET /suggestion-runs/:id`) |
+| `/rack-import` | `POST /preview` and `POST /commit` for placement and cable CSV import |
 | `/metrics` | Time series, anomalies and trend predictions |
 | `/ai`, `/reports` | Provider management, query/chat/RCA and report generation |
 | `/notifications` | Transport configuration, test send and paginated history |

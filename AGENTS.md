@@ -33,10 +33,10 @@ NetPulse is an AI-powered Network Management System (NMS). Turborepo monorepo wi
 ## Architecture
 
 ```
-apps/api/          → @netpulse/api      — Fastify 5 REST API + Socket.IO
+apps/api/          → @netpulse/api      — Fastify 5 REST API + Socket.IO (devices, incidents, racks, cables, CSV import, topology with physical links)
 apps/web/          → @netpulse/web      — Next.js 14 (App Router) + Cloudscape Design System
-packages/shared/   → @netpulse/shared   — Drizzle ORM schema (19 tables), DB connection, shared types
-packages/polling-engine/ → @netpulse/polling-engine — SNMP/ICMP polling, BullMQ workers, trap receiver, LLDP/ARP discovery
+packages/shared/   → @netpulse/shared   — Drizzle ORM schema (29 tables, incl. racks, rack units, device ports, cables, cable suggestion runs), DB connection, shared types
+packages/polling-engine/ → @netpulse/polling-engine — SNMP/ICMP polling, BullMQ workers, trap receiver, LLDP/ARP discovery (captures LLDP local/remote ports, incl. ifIndex-inferred local ports)
 packages/ai-engine/     → @netpulse/ai-engine     — Multi-provider AI (OpenAI, Gemini, Claude, Custom)
 packages/notification/  → @netpulse/notification  — 7-channel notification dispatcher
 ```
@@ -109,14 +109,14 @@ Content types for `AppLayout.contentType`:
 
 - Drizzle ORM with postgres.js driver
 - Schema in `packages/shared/src/schema/index.ts`
-- 19 tables with UUID primary keys, timestamptz columns
+- 29 tables with UUID primary keys, timestamptz columns
 - TimescaleDB hypertable for `metrics` table
 - Relations defined with `drizzle-orm/relations`
 
 ## Testing
 
 - Vitest for all packages
-- 140+ tests across 10 test files
+- 300+ tests across 28 test files
 - `yarn test` runs all, `yarn test:watch` for dev
 
 ## Commands
