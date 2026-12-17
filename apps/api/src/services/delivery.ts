@@ -20,10 +20,18 @@ export async function enqueueDeliveries(db: Pick<Database, "select" | "insert">,
   }).onConflictDoNothing();
 }
 
+export const deliveryJobId = (id: string, attempts: number) => `delivery-${id}-${attempts}`;
+
 export async function deliverRecord(app: FastifyInstance, id: string) {
   const [record] = await app.db.update(notifications).set({ status: "sending", attempts: sql`${notifications.attempts} + 1`, nextAttemptAt: new Date(Date.now() + 60000) })
     .where(and(eq(notifications.id, id), inArray(notifications.status, ["pending", "sending"]), lte(notifications.nextAttemptAt, new Date()))).returning();
   if (!record) return;
+  await processRecord(app, record);
+}
+
+// Callers that insert a record already claimed (status "sending", lease in the future) use this directly so the scheduler cannot pick it up first.
+export async function processRecord(app: FastifyInstance, record: typeof notifications.$inferSelect) {
+  const id = record.id;
   try {
     const channel = record.channelId ? await app.db.query.notificationChannels.findFirst({ where: eq(notificationChannels.id, record.channelId) }) : undefined;
     const payload = payloadSchema.parse(record.payload);
@@ -73,8 +81,8 @@ export function startDeliveryEngine(app: FastifyInstance, redisUrl: string) {
         if (!rule.escalationMinutes || Date.now() < incident.startedAt.getTime() + rule.escalationMinutes * 60000 || await isDeviceInMaintenance(app.db, device)) continue;
         await enqueueDeliveries(app.db, rule.escalationChannels ?? [], { deviceName: device.name, deviceIp: device.ip, alertType: incident.title, severity: incident.severity, timestamp: new Date().toISOString(), metricValue: String(incident.metricValue ?? ""), incidentUrl: `${process.env.WEB_ORIGIN ?? "http://localhost:3000"}/incidents/${incident.id}`, incidentId: incident.id, event: "escalated", runbookUrl: rule.runbookUrl ?? undefined }, "escalated");
       }
-      const pending = await app.db.select({ id: notifications.id }).from(notifications).where(and(inArray(notifications.status, ["pending", "sending"]), lte(notifications.nextAttemptAt, new Date()))).limit(200);
-      for (const record of pending) await queue.add("deliver", record, { jobId: `delivery-${record.id}`, removeOnComplete: true, removeOnFail: 100, attempts: 3, backoff: { type: "exponential", delay: 1000 } });
+      const pending = await app.db.select({ id: notifications.id, attempts: notifications.attempts }).from(notifications).where(and(inArray(notifications.status, ["pending", "sending"]), lte(notifications.nextAttemptAt, new Date()))).limit(200);
+      for (const record of pending) await queue.add("deliver", { id: record.id }, { jobId: deliveryJobId(record.id, record.attempts), removeOnComplete: true, removeOnFail: 100, attempts: 3, backoff: { type: "exponential", delay: 1000 } });
     } catch (error) { app.log.error({ err: error }, "Delivery scheduler failed"); }
     finally { ticking = false; }
   };
