@@ -1,8 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-test.beforeEach(async () => {
-  const delay = Number(process.env.QA_BROWSER_PACE_MS ?? 0);
-  if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
-});
+import { paceBrowserTest } from "./pace";
+test.beforeEach(paceBrowserTest);
 async function login(page: Page, email = "qa-admin@example.test") {
   await page.addInitScript(() => localStorage.setItem("netpulse_locale", "en"));
   await page.goto("/login");

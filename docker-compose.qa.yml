@@ -146,6 +146,38 @@ services:
     <<: *device
     environment: {QA_DEVICE_PROFILE: rocky, QA_NEIGHBOR_IP: 172.28.240.11, QA_NEIGHBOR_NAME: QA-Cisco}
     networks: {lab: {ipv4_address: 172.28.240.17}}
+  # Cabling lab (compose profile "cabling"): LLDP scenarios for cable suggestions.
+  cabling-a:
+    <<: *device
+    profiles: [cabling]
+    environment:
+      QA_DEVICE_PROFILE: cisco
+      QA_DEVICE_NAME: QA-Cabling-A
+      QA_LLDP_MODE: local-table
+      QA_INTERFACES: '[{"ifIndex":10,"name":"GigabitEthernet0/1"},{"ifIndex":11,"name":"GigabitEthernet0/2"},{"ifIndex":12,"name":"GigabitEthernet0/3"}]'
+      QA_LLDP_NEIGHBORS: '[{"interfaceName":"GigabitEthernet0/1","remotePortId":"Ethernet1","neighborName":"QA-Cabling-B","neighborIp":"172.28.240.22"},{"interfaceName":"GigabitEthernet0/3","remotePortId":"Ethernet2","neighborName":"QA-Cabling-C","neighborIp":"172.28.240.23"}]'
+    networks: {lab: {ipv4_address: 172.28.240.21}}
+  cabling-b:
+    <<: *device
+    profiles: [cabling]
+    environment:
+      QA_DEVICE_PROFILE: arista
+      QA_DEVICE_NAME: QA-Cabling-B
+      QA_LLDP_MODE: no-local-same-index
+      QA_INTERFACES: '[{"ifIndex":1,"name":"Ethernet1"},{"ifIndex":2,"name":"Ethernet2"},{"ifIndex":3,"name":"Ethernet3"}]'
+      QA_LLDP_NEIGHBORS: '[{"interfaceName":"Ethernet1","remotePortId":"GigabitEthernet0/1","neighborName":"QA-Cabling-A","neighborIp":"172.28.240.21"},{"interfaceName":"Ethernet2","remotePortId":"Ethernet1","neighborName":"QA-Cabling-C","neighborIp":"172.28.240.23"}]'
+    networks: {lab: {ipv4_address: 172.28.240.22}}
+  cabling-c:
+    <<: *device
+    profiles: [cabling]
+    environment:
+      QA_DEVICE_PROFILE: arista
+      QA_DEVICE_NAME: QA-Cabling-C
+      QA_LLDP_MODE: no-local-different-index
+      QA_LLDP_PORT_OFFSET: "1"
+      QA_INTERFACES: '[{"ifIndex":1,"name":"Ethernet1"},{"ifIndex":2,"name":"Ethernet2"},{"ifIndex":3,"name":"Ethernet3"},{"ifIndex":4,"name":"Ethernet4"}]'
+      QA_LLDP_NEIGHBORS: '[{"interfaceName":"Ethernet3","remotePortId":"Ethernet3","neighborName":"QA-Cabling-B","neighborIp":"172.28.240.22"},{"localPortNum":99,"remotePortId":"GigabitEthernet0/2","neighborName":"QA-Cabling-A","neighborIp":"172.28.240.21"}]'
+    networks: {lab: {ipv4_address: 172.28.240.23}}
 
 volumes:
   qa-db:

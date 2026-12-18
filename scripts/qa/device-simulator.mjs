@@ -13,8 +13,13 @@ const profiles = {
   ubuntu: { name: 'QA-Ubuntu', description: 'Linux Ubuntu synthetic QA server', enterprise: 8072, port: 'ens', cpu: 'host', ucd: true },
   rocky: { name: 'QA-Rocky', description: 'Linux Rocky synthetic QA server', enterprise: 8072, port: 'eth', cpu: 'host', ucd: true },
 };
-const profile = profiles[process.env.QA_DEVICE_PROFILE];
-if (!profile) throw new Error('Unknown QA_DEVICE_PROFILE');
+const profile = { ...profiles[process.env.QA_DEVICE_PROFILE] };
+if (!profiles[process.env.QA_DEVICE_PROFILE]) throw new Error('Unknown QA_DEVICE_PROFILE');
+if (process.env.QA_DEVICE_NAME) profile.name = process.env.QA_DEVICE_NAME;
+// Optional LLDP/interface scenario. Unset keeps the default fixture (interfaces 5/9, one neighbor).
+const lldpMode = process.env.QA_LLDP_MODE;
+if (lldpMode && !['local-table', 'no-local-same-index', 'no-local-different-index'].includes(lldpMode)) throw new Error('Unknown QA_LLDP_MODE');
+const portOffset = Number(process.env.QA_LLDP_PORT_OFFSET ?? 1);
 const state = { cpu: 24, memory: 40, revision: 1, interfaceDown: false, snmpAvailable: true };
 const versions = new Set();
 const errors = [];
@@ -56,10 +61,26 @@ if (profile.ucd) {
 }
 // RAM, swap and a mounted disk deliberately have different utilization.
 if (profile.cpu === 'host') table('storage', '1.3.6.1.2.1.25.2.3.1', [[1, 'index', integer], [2, 'type', snmp.ObjectType.OID], [3, 'description', string], [4, 'unit', integer], [5, 'size', integer], [6, 'used', integer]], [[5, '1.3.6.1.2.1.25.2.1.2', 'Physical memory', 4096, 100000, 40000], [9, '1.3.6.1.2.1.25.2.1.3', 'Swap', 4096, 50000, 45000], [11, '1.3.6.1.2.1.25.2.1.4', '/', 4096, 1000000, 600000]]);
-table('interfaces', '1.3.6.1.2.1.2.2.1', [[1, 'index', integer], [2, 'name', string], [8, 'status', integer], [10, 'incoming', snmp.ObjectType.Counter], [16, 'outgoing', snmp.ObjectType.Counter]], [[5, profile.port + '5', 1, 10000, 20000], [9, profile.port + '9', 1, 30000, 40000]]);
-table('lldp', '1.0.8802.1.1.2.1.4.1.1', [[1, 'timeMark', integer], [2, 'localPort', integer], [3, 'remoteIndex', integer], [7, 'portId', string], [9, 'hostname', string], [10, 'description', string]], [[0, 5, 1, 'Ethernet5', process.env.QA_NEIGHBOR_NAME, 'Synthetic QA neighbor']], [{ columnName: 'timeMark' }, { columnName: 'localPort' }, { columnName: 'remoteIndex' }]);
-table('lldpAddresses', '1.0.8802.1.1.2.1.4.2.1', [[1, 'timeMark', integer], [2, 'localPort', integer], [3, 'remoteIndex', integer], [4, 'interfaceSubtype', integer], [5, 'addressType', integer], [6, 'addressLength', integer], [7, 'address', snmp.ObjectType.IpAddress]], [[0, 5, 1, 2, 1, 4, process.env.QA_NEIGHBOR_IP]], [{ columnName: 'timeMark' }, { columnName: 'localPort' }, { columnName: 'remoteIndex' }, { columnName: 'addressType' }, { columnName: 'addressLength' }, { columnName: 'address' }]);
-table('arp', '1.3.6.1.2.1.4.22.1', [[1, 'index', integer], [2, 'mac', string], [3, 'address', snmp.ObjectType.IpAddress]], [[5, 'QA-MAC', process.env.QA_NEIGHBOR_IP]]);
+// QA_INTERFACES: [{ifIndex, name}] replaces the default sparse 5/9 interface table.
+const interfaceRows = process.env.QA_INTERFACES ? JSON.parse(process.env.QA_INTERFACES) : [{ ifIndex: 5, name: profile.port + '5' }, { ifIndex: 9, name: profile.port + '9' }];
+const interfaceIndexes = interfaceRows.map(row => row.ifIndex);
+table('interfaces', '1.3.6.1.2.1.2.2.1', [[1, 'index', integer], [2, 'name', string], [8, 'status', integer], [10, 'incoming', snmp.ObjectType.Counter], [16, 'outgoing', snmp.ObjectType.Counter]], interfaceRows.map(row => [row.ifIndex, row.name, 1, 10000, 20000]));
+// QA_LLDP_NEIGHBORS: [{interfaceName?, localPortNum?, remotePortId, neighborName, neighborIp}]. A neighbor's
+// localPortNum is, by mode: the lldpLocPortTable number (local-table, 1-based interface position), the real ifIndex
+// (no-local-same-index), or ifIndex + QA_LLDP_PORT_OFFSET (no-local-different-index). An explicit localPortNum wins.
+const lldpNeighbors = lldpMode
+  ? JSON.parse(process.env.QA_LLDP_NEIGHBORS ?? '[]').map(neighbor => {
+    const position = interfaceRows.findIndex(row => row.name === neighbor.interfaceName);
+    if (neighbor.localPortNum === undefined && position < 0) throw new Error(`Unknown interfaceName ${neighbor.interfaceName}`);
+    const localPortNum = neighbor.localPortNum ?? (lldpMode === 'local-table' ? position + 1 : lldpMode === 'no-local-same-index' ? interfaceRows[position].ifIndex : interfaceRows[position].ifIndex + portOffset);
+    return { ...neighbor, localPortNum };
+  })
+  : [{ localPortNum: 5, remotePortId: 'Ethernet5', neighborName: process.env.QA_NEIGHBOR_NAME, neighborIp: process.env.QA_NEIGHBOR_IP }];
+if (lldpMode === 'local-table') table('lldpLocal', '1.0.8802.1.1.2.1.3.7.1', [[1, 'portNum', integer], [2, 'idSubtype', integer], [3, 'portId', string], [4, 'portDesc', string]], interfaceRows.map((row, position) => [position + 1, 5, row.name, row.name]), [{ columnName: 'portNum' }]);
+const lldpIndex = [{ columnName: 'timeMark' }, { columnName: 'localPort' }, { columnName: 'remoteIndex' }];
+table('lldp', '1.0.8802.1.1.2.1.4.1.1', [[1, 'timeMark', integer], [2, 'localPort', integer], [3, 'remoteIndex', integer], [7, 'portId', string], [9, 'hostname', string], [10, 'description', string]], lldpNeighbors.map((neighbor, position) => [0, neighbor.localPortNum, position + 1, neighbor.remotePortId, neighbor.neighborName, 'Synthetic QA neighbor']), lldpIndex);
+table('lldpAddresses', '1.0.8802.1.1.2.1.4.2.1', [[1, 'timeMark', integer], [2, 'localPort', integer], [3, 'remoteIndex', integer], [4, 'interfaceSubtype', integer], [5, 'addressType', integer], [6, 'addressLength', integer], [7, 'address', snmp.ObjectType.IpAddress]], lldpNeighbors.map((neighbor, position) => [0, neighbor.localPortNum, position + 1, 2, 1, 4, neighbor.neighborIp]), [...lldpIndex, { columnName: 'addressType' }, { columnName: 'addressLength' }, { columnName: 'address' }]);
+table('arp', '1.3.6.1.2.1.4.22.1', [[1, 'index', integer], [2, 'mac', string], [3, 'address', snmp.ObjectType.IpAddress]], lldpMode ? lldpNeighbors.map((neighbor, position) => [position + 1, 'QA-MAC', neighbor.neighborIp]) : [[5, 'QA-MAC', process.env.QA_NEIGHBOR_IP]]);
 function update() {
   if (profile.cpu === 'host') for (const index of [5, 9]) mib.setTableSingleCell('cpu', 2, [index], state.cpu);
   if (profile.cpu === 'cisco') { mib.setTableSingleCell('cpu', 6, [1], state.cpu); mib.setTableSingleCell('memory', 5, [1], state.memory * 10000); mib.setTableSingleCell('memory', 6, [1], (100 - state.memory) * 10000); }
@@ -67,10 +88,10 @@ function update() {
   if (profile.cpu === 'huawei') { mib.setTableSingleCell('entity', 5, [9], state.cpu); mib.setTableSingleCell('entity', 7, [9], state.memory); }
   if (profile.cpu === 'host') mib.setTableSingleCell('storage', 6, [5], state.memory * 1000);
   if (profile.ucd) mib.setScalarValue('memoryFree', (100 - state.memory) * 10000);
-  mib.setTableSingleCell('interfaces', 8, [5], state.interfaceDown ? 2 : 1);
+  mib.setTableSingleCell('interfaces', 8, [interfaceIndexes[0]], state.interfaceDown ? 2 : 1);
 }
 let counter = 0;
-setInterval(() => { counter += 10000; for (const index of [5, 9]) { mib.setTableSingleCell('interfaces', 10, [index], counter + index * 1000); mib.setTableSingleCell('interfaces', 16, [index], counter * 2 + index * 1000); } }, 1000).unref();
+setInterval(() => { counter += 10000; for (const index of interfaceIndexes) { mib.setTableSingleCell('interfaces', 10, [index], counter + index * 1000); mib.setTableSingleCell('interfaces', 16, [index], counter * 2 + index * 1000); } }, 1000).unref();
 const keyPair = () => generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'pkcs1', format: 'pem' } });
 const host = keyPair(), client = keyPair();
 const hostKey = ssh2.utils.parseKey(host.privateKey), clientKey = ssh2.utils.parseKey(client.privateKey);
@@ -81,7 +102,7 @@ const ssh = new ssh2.Server({ hostKeys: [host.privateKey] }, connection => {
   connection.on('authentication', context => context.username === 'qa' && context.method === 'publickey' && context.key.data.equals(clientKey.getPublicSSH()) ? context.accept() : context.reject());
   connection.on('ready', () => connection.on('session', accept => accept().on('exec', (acceptExec, _reject, info) => {
     const stream = acceptExec();
-    if (info.command === 'bad-command') { stream.stderr.write('QA unsupported command'); stream.exit(1); } else { stream.write(`! ${profile.description}\nhostname ${profile.name}\ninterface ${profile.port}5\n description QA revision ${state.revision}\n`); stream.exit(0); }
+    if (info.command === 'bad-command') { stream.stderr.write('QA unsupported command'); stream.exit(1); } else { stream.write(`! ${profile.description}\nhostname ${profile.name}\ninterface ${interfaceRows[0].name}\n description QA revision ${state.revision}\n`); stream.exit(0); }
     stream.end();
   })));
 });
@@ -96,6 +117,6 @@ http.createServer(async (req, res) => {
     if (typeof next.interfaceDown === 'boolean') state.interfaceDown = next.interfaceDown;
     update();
   }
-  res.end(JSON.stringify({ profile: process.env.QA_DEVICE_PROFILE, name: profile.name, state, versions: [...versions], errors }));
+  res.end(JSON.stringify({ profile: process.env.QA_DEVICE_PROFILE, name: profile.name, lldpMode: lldpMode ?? null, state, versions: [...versions], errors }));
 }).listen(8080, '0.0.0.0');
 console.log(`${profile.name}: SNMP 1161, SSH 2222, private QA control 8080`);

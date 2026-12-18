@@ -375,9 +375,89 @@ API, 마이그레이션·시드 도구와 웹 설정은 루트 `.env`의 기본�
 
 `yarn db:migrate`는 저장소의 마이그레이션을 적용하고 지표 하이퍼테이블, 인덱스와 Timescale 정책을 초기화합니다. 업그레이드는 과거 지표를 보존하며 충돌하는 기존 인터페이스·장애 행은 `migration_archives`에 남깁니다. 실제 설치를 업그레이드하기 전에는 DB를 백업하세요.
 
+### 기존 설치 업그레이드
+
+`yarn db:migrate`와 `yarn -s db:check-upgrade`는 `DATABASE_URL`을 먼저 환경 변수에서, 없으면 루트 `.env`에서 읽습니다. 둘 다 없으면 `postgresql://netpulse:netpulse@localhost:5432/netpulse`를 사용합니다. 실행 전에 어느 DB를 대상으로 하는지 확인하세요.
+
+1. 먼저 DB를 백업합니다. 호스트에 `pg_dump`가 있으면:
+
+   ```bash
+   pg_dump -Fc "$DATABASE_URL" -f netpulse-$(date +%F).dump
+   ```
+
+   호스트에 `pg_dump`가 없는 Docker 배포라면 `docker-compose.yml`의 DB 컨테이너 안에서 덤프합니다.
+
+   ```bash
+   docker exec netpulse-db pg_dump -Fc -U netpulse netpulse > netpulse-$(date +%F).dump
+   ```
+
+   Docker의 `pg_dump`는 TimescaleDB `continuous_agg` 카탈로그 테이블의 순환 외래 키 의존성 경고를 출력할 수 있습니다. 예상된 경고이며 무해합니다. 이렇게 만든 덤프의 복원이 정상 동작함을 확인했습니다.
+
+2. 마이그레이션하려는 DB에 대해 읽기 전용 사전 점검을 실행합니다.
+
+   ```bash
+   yarn -s db:check-upgrade          # 사람이 읽는 보고서
+   yarn -s db:check-upgrade --json   # 기계가 읽는 보고서
+   ```
+
+   호스트에 yarn이 없는 컨테이너 전용 배포라면 저장소 스크립트, `yarn`, `tsx`가 들어 있는 API 이미지에서 실행합니다. 점검 기능이 포함된 버전으로 이미지를 빌드해야 하므로 먼저 다시 빌드하세요. Compose 파일이 `api` 서비스에 `DATABASE_URL`을 지정하며, 루트 `.env`는 이미지에 복사되지 않습니다.
+
+   ```bash
+   docker compose build api
+   docker compose run --rm --no-deps api yarn -s db:check-upgrade
+   # 또는 이 버전으로 빌드되어 이미 실행 중인 API 컨테이너에서:
+   docker compose exec api yarn -s db:check-upgrade
+   ```
+
+   `run`은 자체 데이터베이스를 시작하지 않습니다. `--no-deps`를 쓰면 같은 Compose 프로젝트에서 `postgres` 서비스가 이미 실행 중이어야 하며(`docker compose up -d postgres`), 그렇지 않으면 `getaddrinfo ENOTFOUND postgres` 오류와 함께 종료 코드 `3`으로 실패합니다. `docker compose build`와 `docker compose run`은 Compose 파일이 `NEXTAUTH_SECRET`을 필수로 요구하므로 루트 `.env`에 이 값이 있어야 합니다. 또한 `run`은 프로젝트 네트워크와 볼륨이 없으면 새로 만듭니다.
+
+   이 점검은 읽기 전용 트랜잭션에서 실행되며 마이그레이션 0008 적용 전후 모두 동작합니다. 종료 코드: `0` 문제 없음, `1` 차단 문제([중복 랙](#중복-랙-duplicate-racks)이 있어 마이그레이션 0008이 실패함), `2` 경고만 있음(랙 장비 U 위치 겹침 또는 랙 높이를 넘는 장비. DB가 막지 않던 항목이며 마이그레이션을 막지는 않음), `3` 점검 자체 실패(예: 연결 불가). 중복 그룹마다 병합 미리보기를 보여 줍니다. 중복 랙의 장비를 가장 오래된 랙으로 옮길 때 겹치는 장비와, 그 랙의 `total_units`가 충분한지를 알려 줍니다. 요약에는 실제 사유가 표시되며(예: `NOT safe to merge as is: 2 overlapping units; keep rack is 10U, needs ≥ 21U`), 높이는 부족할 때만 언급됩니다.
+3. 보고된 문제를 정리한([중복 랙](#중복-랙-duplicate-racks), [한 랙 안의 겹침과 높이 초과](#한-랙-안의-겹침과-높이-초과) 참고) 뒤 `yarn db:migrate`를 실행합니다. 확인하려면 점검을 다시 실행하세요. API 컨테이너는 시작할 때 `yarn db:migrate`를 직접 실행합니다.
+
+### 백업 복원
+
+운영 중인 DB를 덮어쓰지 말고 새 DB로 복원하면 비교하거나 되돌리기 쉽습니다. 1단계의 덤프를 사용합니다(`--no-owner`는 역할 불일치를 피합니다).
+
+```bash
+createdb -U netpulse netpulse_restored
+pg_restore --no-owner -d netpulse_restored netpulse-2026-01-01.dump
+```
+
+Docker 환경:
+
+```bash
+docker exec netpulse-db createdb -U netpulse netpulse_restored
+docker exec -i netpulse-db pg_restore --no-owner -U netpulse -d netpulse_restored < netpulse-2026-01-01.dump
+```
+
+테스트에서 이 방식으로 복원했을 때 TimescaleDB 하이퍼테이블과 정책이 그대로 보존되었습니다. 되돌리려면 API를 중지한 뒤 `DATABASE_URL`을 복원한 DB로 지정하거나(예: Compose `api` 서비스의 `postgresql://netpulse:netpulse@postgres:5432/netpulse_restored`) DB 이름을 바꿉니다.
+
+```sql
+ALTER DATABASE netpulse RENAME TO netpulse_failed;
+ALTER DATABASE netpulse_restored RENAME TO netpulse;
+```
+
+이름을 바꾸려면 두 DB 모두 접속자가 없어야 하며(API와 워커를 먼저 중지하세요), 이름을 바꾸는 DB에 연결된 세션에서 실행해서는 안 됩니다. 대신 `postgres` 관리용 DB에 연결하세요(`-d postgres`).
+
+```bash
+docker exec -i netpulse-db psql -U netpulse -d postgres <<'SQL'
+ALTER DATABASE netpulse RENAME TO netpulse_failed;
+ALTER DATABASE netpulse_restored RENAME TO netpulse;
+SQL
+```
+
+호스트에 `psql`이 있으면 `docker exec` 대신 같은 `-d postgres`로 서버에 접속하세요.
+
 ### 중복 랙 (Duplicate racks)
 
-마이그레이션 0008은 랙 이름을 site와 room 단위로 고유하게 만듭니다. 먼저 공백(빈 문자열 또는 공백 문자뿐인 값)인 site·room을 `NULL`로 정규화한 다음 중복을 검사하므로 `('A', NULL)`과 `('A', '')`는 중복으로 취급합니다. 이미 중복이 있으면 마이그레이션이 `Duplicate racks must be renamed or merged before upgrading: …` 메시지와 함께 중단되고 아무것도 변경하지 않습니다. 다음 쿼리로 중복을 확인하세요(마이그레이션처럼 공백을 제거해 비교합니다).
+마이그레이션 0008은 랙 이름을 site와 room 단위로 고유하게 만듭니다. 먼저 공백(빈 문자열 또는 공백 문자뿐인 값)인 site·room을 `NULL`로 정규화한 다음 중복을 검사하므로 `('A', NULL)`과 `('A', '')`는 중복으로 취급합니다. 이전 버전도 site와 room이 모두 지정된 완전 중복은 이미 거부했으므로, 중복은 보통 site 또는 room이 비어 있거나 공백이던 곳에만 존재합니다. 이미 중복이 있으면 마이그레이션이 `Duplicate racks must be renamed or merged before upgrading: …` 메시지와 함께 중단되고 아무것도 변경하지 않습니다. 아래 SQL은 업그레이드 대상 DB(`netpulse`)에서 실행합니다. Docker 배포에서는 DB 컨테이너의 `psql`로 파이프하거나 대화형 세션을 엽니다.
+
+```bash
+docker exec -i netpulse-db psql -U netpulse -d netpulse < fix.sql   # 파일 실행
+docker exec -it netpulse-db psql -U netpulse -d netpulse            # 대화형
+```
+
+`docker exec`에 SQL을 파이프할 때는 `-i`가 필수입니다. 없으면 SQL이 전달되지 않아 아무 일도 일어나지 않고 오류도 표시되지 않습니다. 대화형 세션에는 `-it`를 사용하세요. 다음 쿼리로 중복을 확인하세요(마이그레이션처럼 공백을 제거해 비교합니다).
 
 ```sql
 SELECT NULLIF(btrim(site), '') AS site, NULLIF(btrim(room), '') AS room, name, count(*)
@@ -405,7 +485,17 @@ WHERE (a.face = b.face OR a.face = 'both' OR b.face = 'both')
   AND b.start_unit <= a.start_unit + a.height_units - 1;
 ```
 
-결과가 있으면 겹치는 장비의 위치를 옮기거나 크기를 조정한 뒤 병합하세요.
+결과가 있으면 겹치는 장비의 위치를 옮기거나 크기를 조정한 뒤 병합하세요. `yarn -s db:check-upgrade`는 각 중복 그룹의 병합 미리보기로 이 겹침 목록을 출력합니다. 남기는 랙은 옮겨 오는 장비를 담을 만큼 높아야 하므로, 삭제할 랙 장비의 가장 높은 끝 위치(`start_unit + height_units - 1`)와 남기는 랙의 `total_units`를 비교하세요. 미리보기는 이를 "keep rack is X U, needs ≥ N U"로 보여 주며, 직접 확인하는 쿼리는 다음과 같습니다.
+
+```sql
+SELECT k.total_units AS keep_total_units,
+       max(u.start_unit + u.height_units - 1) AS required_units
+FROM racks k, rack_units u
+WHERE k.id = '<keep>' AND u.rack_id IN ('<keep>', '<remove>')
+GROUP BY k.total_units;
+```
+
+`required_units`가 더 크면 먼저 남기는 랙의 높이를 늘리세요(`UPDATE racks SET total_units = <required_units> WHERE id = '<keep>';`, 최대 100). 그런 다음 병합합니다.
 
 ```sql
 UPDATE rack_units SET rack_id = '<keep>' WHERE rack_id = '<remove>';
@@ -413,6 +503,27 @@ DELETE FROM racks WHERE id = '<remove>';
 ```
 
 정리한 뒤 `yarn db:migrate`를 다시 실행하세요.
+
+### 한 랙 안의 겹침과 높이 초과
+
+둘 다 경고(종료 코드 `2`)이며 마이그레이션을 막지 않지만 정리하는 편이 좋습니다. 아래 SQL은 [중복 랙 (Duplicate racks)](#중복-랙-duplicate-racks)에서 설명한 방식으로 실행하세요(`docker exec -i netpulse-db psql -U netpulse -d netpulse`). 겹침은 보고서에 나온 랙의 장비(보고서가 두 장비의 id와 위치를 출력합니다)를 조회해 하나를 빈 위치로 옮기거나, 오래된 장비는 삭제합니다.
+
+```sql
+SELECT id, label, face, start_unit, height_units, start_unit + height_units - 1 AS end_unit
+FROM rack_units WHERE rack_id = '<rack id>' ORDER BY start_unit;
+
+UPDATE rack_units SET start_unit = <free U> WHERE id = '<unit id>';
+-- 또는 오래된 항목이면:
+DELETE FROM rack_units WHERE id = '<unit id>';
+```
+
+랙보다 높은 장비(`start_unit + height_units - 1 > racks.total_units`)는 같은 `UPDATE`로 아래로 옮기거나, `UPDATE rack_units SET height_units = <n> WHERE id = '<unit id>';`로 높이를 줄이거나, 랙 높이를 늘립니다(최대 100).
+
+```sql
+UPDATE racks SET total_units = <required U> WHERE id = '<rack id>';
+```
+
+`yarn -s db:check-upgrade`가 `0`으로 끝날 때까지 다시 실행하세요.
 
 ### 설치 후 사용 순서
 
