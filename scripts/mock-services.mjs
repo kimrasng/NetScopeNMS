@@ -55,7 +55,7 @@ const server = http.createServer(async (request, response) => {
     const [name, format] = matched;
     const { model, system, user } = format.parse(body, path);
     const authScheme = format.auth(request.headers);
-    aiRequests.push({ at: new Date().toISOString(), method: request.method, path, format: name, authScheme, anthropicVersion: request.headers['anthropic-version'] ?? null, model: model ?? null, system, user, text: `${system}\n${user}` });
+    aiRequests.push({ at: new Date().toISOString(), method: request.method, path, query: url.search, format: name, authScheme, anthropicVersion: request.headers['anthropic-version'] ?? null, model: model ?? null, system, user, text: `${system}\n${user}` });
     if (aiRequests.length > 500) aiRequests.shift();
     if (authScheme === 'none') return sendJson(401, { error: `missing ${name} credentials` });
     return sendJson(200, format.reply(answerFor(system, user)));
