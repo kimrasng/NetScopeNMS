@@ -101,6 +101,7 @@ export function SuggestionVerification({ manage, selectedId, onSelectedChange, o
         </SpaceBetween>
       </Container>
       <Table
+        wrapLines
         loading={loading}
         items={run?.conflicts ?? []}
         trackBy="edgeId"
@@ -109,10 +110,11 @@ export function SuggestionVerification({ manage, selectedId, onSelectedChange, o
         columnDefinitions={[
           { id: "lldp", header: t("LLDP sees"), cell: issue => <SpaceBetween direction="horizontal" size="xs"><span>{lldpSeesText(issue)}</span>{issue.inferred && <Badge color="severity-medium">{t("Inferred")}</Badge>}</SpaceBetween> },
           { id: "cable", header: t("Confirmed cable"), cell: issue => isPeerRestricted(issue) ? <Box color="text-status-inactive">{t("Restricted")}</Box> : confirmedCableText(issue, t("via")) },
-          { id: "reason", header: t("Reason"), cell: issue => t(reasonLabelKey(issue.reason)) },
+          { id: "reason", header: t("Reason"), minWidth: 280, cell: issue => t(reasonLabelKey(issue.reason)) },
         ]}
       />
       <Table
+        wrapLines
         loading={loading}
         items={run?.unmatched ?? []}
         trackBy="edgeId"
@@ -121,7 +123,7 @@ export function SuggestionVerification({ manage, selectedId, onSelectedChange, o
         columnDefinitions={[
           { id: "device", header: t("Device"), cell: issue => `${issue.sourceDeviceName ?? "—"} ↔ ${issue.targetDeviceName ?? "—"}` },
           { id: "port", header: t("Port"), cell: issue => <SpaceBetween direction="horizontal" size="xs"><span>{`${issue.localPort ?? "—"} ↔ ${issue.remotePort ?? "—"}`}</span>{issue.inferred && <Badge color="severity-medium">{t("Inferred")}</Badge>}</SpaceBetween> },
-          { id: "reason", header: t("Reason"), cell: issue => t(unmatchedReasonKey(issue)) },
+          { id: "reason", header: t("Reason"), minWidth: 280, cell: issue => t(unmatchedReasonKey(issue)) },
           { id: "actions", header: t("common.actions"), cell: issue => manage && canImportPorts(issue.reason) ? <Button variant="inline-link" loading={importing === issue.edgeId} disabled={importing !== null} onClick={() => void importPorts(issue)}>{t("Import interfaces as ports")}</Button> : "—" },
         ]}
       />

@@ -74,6 +74,12 @@ export interface SuggestionPlan {
   checkedEdges: number;
 }
 
+export function unmatchedDeviceHasNoPorts(edge: { sourceDeviceId: string; targetDeviceId: string } | undefined, side: UnmatchedSide | undefined, devicesWithPorts: Set<string>): boolean {
+  if (!edge || !side) return false;
+  const ids = side === "remote" ? [edge.targetDeviceId] : side === "both" ? [edge.sourceDeviceId, edge.targetDeviceId] : [edge.sourceDeviceId];
+  return ids.some(id => !devicesWithPorts.has(id));
+}
+
 export interface PlanOptions {
   now?: Date;
   maxAgeDays?: number;
@@ -272,7 +278,11 @@ export async function generateCableSuggestions(db: Database, options: Suggestion
         ...(via.length > 0 ? { conflictingVia: via } : {}),
       };
     });
-    const unmatched = plan.unmatched.map(item => ({ ...describe(item.edgeId, item.reason, item.inferred), ...(item.unmatchedSide ? { unmatchedSide: item.unmatchedSide } : {}) }));
+    const devicesWithPorts = new Set(ports.map(port => port.deviceId));
+    const unmatched = plan.unmatched.map(item => {
+      const deviceHasNoPorts = unmatchedDeviceHasNoPorts(edgeById.get(item.edgeId), item.unmatchedSide, devicesWithPorts);
+      return { ...describe(item.edgeId, item.reason, item.inferred), ...(item.unmatchedSide ? { unmatchedSide: item.unmatchedSide } : {}), ...(deviceHasNoPorts ? { deviceHasNoPorts } : {}) };
+    });
 
     let runId: string | null = null;
     let skip = false;

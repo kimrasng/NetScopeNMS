@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { TraceNode } from "../services/cable-trace.js";
-import { normalizePortName, pairKey, portOrNull, planCableSuggestions, selectStaleSuggestions, type SuggestionCable, type SuggestionEdge, type SuggestionPort } from "../services/cable-suggestions.js";
+import { normalizePortName, pairKey, portOrNull, planCableSuggestions, selectStaleSuggestions, unmatchedDeviceHasNoPorts, type SuggestionCable, type SuggestionEdge, type SuggestionPort } from "../services/cable-suggestions.js";
 
 const ports: SuggestionPort[] = [
   { id: "sw1-gi1", deviceId: "sw1", name: "GigabitEthernet1/0/1", label: null },
@@ -104,6 +104,15 @@ describe("Cable suggestion planning", () => {
   it("reports unresolved inferred local ports separately", () => {
     const result = plan([edge("e1", "sw1", "Gi1/0/9", "srv1", "eth0", { localPortInferred: true })]);
     expect(result.unmatched).toEqual([{ edgeId: "e1", reason: "inferred_port_unresolved", inferred: true, unmatchedSide: "local" }]);
+  });
+
+  it("flags unmatched devices that have no registered ports", () => {
+    const edge = { sourceDeviceId: "sw1", targetDeviceId: "srv1" };
+    expect(unmatchedDeviceHasNoPorts(edge, "local", new Set(["srv1"]))).toBe(true);
+    expect(unmatchedDeviceHasNoPorts(edge, "local", new Set(["sw1"]))).toBe(false);
+    expect(unmatchedDeviceHasNoPorts(edge, "remote", new Set(["sw1"]))).toBe(true);
+    expect(unmatchedDeviceHasNoPorts(edge, "both", new Set(["sw1"]))).toBe(true);
+    expect(unmatchedDeviceHasNoPorts(edge, undefined, new Set())).toBe(false);
   });
 
   it("normalizes blank ports to null for issues", () => {

@@ -15,7 +15,10 @@ const UNMATCHED_SIDE_LABELS = {
   both: "Neither the local nor the remote port is registered on the device.",
 } as const;
 
-export function unmatchedReasonKey(issue: Pick<SuggestionRunIssue, "reason" | "unmatchedSide">): string {
+const NO_PORTS_LABEL = "This device has no registered ports yet. Import interfaces as ports.";
+
+export function unmatchedReasonKey(issue: Pick<SuggestionRunIssue, "reason" | "unmatchedSide" | "deviceHasNoPorts">): string {
+  if (issue.deviceHasNoPorts && canImportPorts(issue.reason)) return NO_PORTS_LABEL;
   if (issue.reason === "port_not_found" && issue.unmatchedSide) return UNMATCHED_SIDE_LABELS[issue.unmatchedSide];
   return reasonLabelKey(issue.reason);
 }

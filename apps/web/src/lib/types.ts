@@ -512,6 +512,7 @@ export interface SuggestionRunIssue {
   conflictingVia?: string[];
   conflictingPeerRestricted?: boolean;
   unmatchedSide?: "local" | "remote" | "both";
+  deviceHasNoPorts?: boolean;
 }
 
 export interface SuggestionRun {

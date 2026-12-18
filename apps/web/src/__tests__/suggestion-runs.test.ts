@@ -36,6 +36,11 @@ describe("patch panel verification helpers", () => {
     expect(unmatchedReasonKey({ reason: "port_not_found" })).toBe("The port is not registered on the device.");
     expect(unmatchedReasonKey({ reason: "same_port", unmatchedSide: "local" })).toBe("Both ends resolve to the same port.");
   });
+  it("explains devices without any registered ports", () => {
+    expect(unmatchedReasonKey({ reason: "inferred_port_unresolved", unmatchedSide: "local", deviceHasNoPorts: true })).toMatch(/no registered ports/);
+    expect(unmatchedReasonKey({ reason: "port_not_found", unmatchedSide: "remote", deviceHasNoPorts: true })).toMatch(/no registered ports/);
+    expect(unmatchedReasonKey({ reason: "same_port", deviceHasNoPorts: true })).toBe("Both ends resolve to the same port.");
+  });
 });
 
 describe("verification display helpers", () => {
