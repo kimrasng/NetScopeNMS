@@ -1,9 +1,7 @@
 import { test, expect, type Request } from "@playwright/test";
+import { paceBrowserTest } from "./pace";
 
-test.beforeEach(async () => {
-  const delay = Number(process.env.QA_BROWSER_PACE_MS ?? 0);
-  if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
-});
+test.beforeEach(paceBrowserTest);
 
 const routes = ["dashboard", "devices", "device-groups", "incidents", "topology", "maps", "metrics", "alert-rules", "notifications", "maintenance", "config-snapshots", "ai", "reports", "dashboards", "discovery", "settings/users", "settings/site", "settings/api-keys", "settings/audit-logs", "settings/profile", "settings/preferences"];
 for (const route of routes) {

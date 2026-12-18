@@ -14,6 +14,7 @@
     "dev:web": "yarn workspace @netpulse/web dev",
     "db:generate": "yarn workspace @netpulse/api db:generate",
     "db:migrate": "yarn workspace @netpulse/api db:migrate",
+    "db:check-upgrade": "yarn --silent workspace @netpulse/shared run --silent db:check-upgrade",
     "db:seed": "yarn workspace @netpulse/api db:seed",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down",

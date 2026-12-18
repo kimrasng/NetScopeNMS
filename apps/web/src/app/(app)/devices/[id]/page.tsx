@@ -27,6 +27,7 @@ import { useApi } from "@/hooks/use-api";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useI18n } from "@/lib/i18n";
 import { apiDelete, apiGet } from "@/lib/api";
+import { translateApiMessage } from "@/lib/api-error-message";
 import type { Device, DeviceInterface, DeviceStatus, MetricPoint } from "@/lib/types";
 
 const STATUS_MAP: Record<DeviceStatus, { type: "success" | "error" | "warning" | "stopped" | "in-progress"; key: string }> = {
@@ -277,6 +278,8 @@ function MetricsTab({ deviceId }: { deviceId: string }) {
   );
 }
 
+const DEVICE_TAB_IDS = ["overview", "interfaces", "cabling", "metrics"];
+
 export default function DeviceDetailPage() {
   const { user } = useAuth();
   const { t } = useI18n();
@@ -284,26 +287,37 @@ export default function DeviceDetailPage() {
   const router = useRouter();
   const { addNotification } = useNotifications();
   const { data: device, loading, error } = useApi<Device>(`/api/devices/${id}`);
+  const [activeTabId, setActiveTabId] = useState("overview");
   const [deleteVisible, setDeleteVisible] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (DEVICE_TAB_IDS.includes(hash)) setActiveTabId(hash);
+  }, []);
+
+  function handleTabChange(tabId: string) {
+    setActiveTabId(tabId);
+    window.history.replaceState(window.history.state, "", `#${tabId}`);
+  }
 
   async function handleDelete() {
     setDeleting(true);
     try {
       await apiDelete(`/api/devices/${id}`);
-      addNotification({ type: "success", content: "Device deleted successfully." });
+      addNotification({ type: "success", content: t("Device deleted successfully.") });
       router.push("/devices");
     } catch (err: unknown) {
       addNotification({
         type: "error",
-        content: err instanceof Error ? err.message : "Failed to delete device.",
+        content: err instanceof Error ? translateApiMessage(err.message, t) : t("Failed to delete device."),
       });
       setDeleting(false);
       setDeleteVisible(false);
     }
   }
 
-  if (loading) {
+  if (loading && !device) {
     return (
       <ContentLayout header={<Header variant="h1">{t("Loading...")}</Header>}>
         <Box textAlign="center" padding={{ vertical: "xxxl" }}>
@@ -316,7 +330,7 @@ export default function DeviceDetailPage() {
   if (error || !device) {
     return (
       <ContentLayout header={<Header variant="h1">{t("Device")}</Header>}>
-        <Alert type="error">{error ?? "Device not found."}</Alert>
+        <Alert type="error">{error ? translateApiMessage(error, t) : t("Device not found.")}</Alert>
       </ContentLayout>
     );
   }
@@ -340,6 +354,8 @@ export default function DeviceDetailPage() {
       >
         <SpaceBetween size="l">
           <Tabs
+            activeTabId={activeTabId}
+            onChange={({ detail }) => handleTabChange(detail.activeTabId)}
             tabs={[
               {
                 label: t("device.overview"),

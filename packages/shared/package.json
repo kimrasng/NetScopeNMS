@@ -11,6 +11,7 @@
     "clean": "rm -rf dist",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
+    "db:check-upgrade": "tsx src/db/check-upgrade.ts",
     "db:studio": "drizzle-kit studio",
     "lint": "tsc --noEmit",
     "db:seed": "tsx src/db/seed.ts"
@@ -29,6 +30,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./ai-defaults": "./src/ai-defaults.ts",
     "./environment": "./src/env.ts"
   }
 }

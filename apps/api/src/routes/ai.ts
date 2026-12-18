@@ -3,12 +3,17 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eq, sql } from "drizzle-orm";
 import { incidents, aiProviders } from "@netpulse/shared";
-import { AIEngine } from "@netpulse/ai-engine";
+import { AIEngine, getProviderEndpoint, maskUrlSecrets, redactUrl, restoreMaskedSecrets, sanitizeErrorMessage } from "@netpulse/ai-engine";
 import { HttpError, assertDeviceAccess } from "../services/access.js";
 import { getDefaultEngine, executeReadQuery, generateIncidentRca, findMentionedDeviceIds, loadPhysicalContextSafe, AI_DB_SCHEMA } from "../services/ai.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 
 const querySchema = z.object({ query: z.string().min(1).max(1000) });
+const BASE_URL_CREDENTIALS_MESSAGE = "Remove the user name and password from the URL; use the API key field";
+const hasNoCredentials = (value: string) => { try { const url = new URL(value); return !url.username && !url.password; } catch { return true; } };
+const BASE_URL_PROTOCOL_MESSAGE = "Enter an HTTP or HTTPS URL.";
+const isHttpUrl = (value: string) => { try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return true; } };
+const ADMIN_ROLES = ["super_admin", "admin"];
 const chatSchema = z.object({ message: z.string().min(1).max(2000), incidentId: z.string().uuid() });
 
 /**
@@ -93,20 +98,30 @@ Provide concise, actionable answers.`,
     type: z.enum(["openai", "gemini", "claude", "custom"]),
     apiKey: z.string().min(1),
     model: z.string().optional(),
-    baseUrl: z.string().url().optional(),
+    baseUrl: z.string().url().refine(isHttpUrl, { message: BASE_URL_PROTOCOL_MESSAGE }).refine(hasNoCredentials, { message: BASE_URL_CREDENTIALS_MESSAGE }).optional(),
     enabled: z.boolean().default(true),
     isDefault: z.boolean().default(false),
   });
 
-  // List providers
-  app.get("/providers", { preHandler: [authenticate] }, async () => {
-    const providers = await app.db.select({
-      id: aiProviders.id, name: aiProviders.name, type: aiProviders.type,
-      model: aiProviders.model, baseUrl: aiProviders.baseUrl,
-      enabled: aiProviders.enabled, isDefault: aiProviders.isDefault,
-      createdAt: aiProviders.createdAt,
-    }).from(aiProviders).orderBy(aiProviders.createdAt);
-    return providers; // apiKey excluded for security
+  const providerColumns = {
+    id: aiProviders.id, name: aiProviders.name, type: aiProviders.type,
+    model: aiProviders.model, baseUrl: aiProviders.baseUrl,
+    enabled: aiProviders.enabled, isDefault: aiProviders.isDefault,
+    createdAt: aiProviders.createdAt,
+  };
+  type ProviderRow = { baseUrl: string | null } & Record<string, unknown>;
+
+  // apiKey is never returned; secret query values and userinfo of the base URL are masked
+  const toAdminView = <T extends ProviderRow>({ baseUrl, ...rest }: T) => {
+    const masked = baseUrl ? maskUrlSecrets(baseUrl) : undefined;
+    return { ...rest, baseUrl: masked?.url ?? null, baseUrlHasSecrets: masked?.hasSecrets ?? false, baseUrlHasCredentials: masked?.hasCredentials ?? false };
+  };
+
+  // List providers: admins get the masked configuration, everyone else only what is needed to see AI availability
+  app.get("/providers", { preHandler: [authenticate] }, async (request) => {
+    const rows = await app.db.select(providerColumns).from(aiProviders).orderBy(aiProviders.createdAt);
+    if (request.userRole && ADMIN_ROLES.includes(request.userRole)) return rows.map(toAdminView);
+    return rows.map(({ baseUrl, createdAt: _createdAt, ...rest }) => ({ ...rest, hasBaseUrl: Boolean(baseUrl) }));
   });
 
   // Add provider
@@ -118,14 +133,19 @@ Provide concise, actionable answers.`,
       await app.db.update(aiProviders).set({ isDefault: false });
     }
 
-    const [provider] = await app.db.insert(aiProviders).values(body).returning();
-    return reply.code(201).send(provider);
+    const [provider] = await app.db.insert(aiProviders).values(body).returning(providerColumns);
+    return reply.code(201).send(toAdminView(provider));
   });
 
   // Update provider
   app.put("/providers/:id", { schema: bodySchema(providerSchema.partial()), preHandler: [requireRole("super_admin", "admin")] }, async (request) => {
     const { id } = request.params as { id: string };
     const body = providerSchema.partial().parse(request.body);
+
+    if (body.baseUrl) {
+      const stored = await app.db.query.aiProviders.findFirst({ where: eq(aiProviders.id, id) });
+      body.baseUrl = restoreMaskedSecrets(body.baseUrl, stored?.baseUrl);
+    }
 
     if (body.isDefault) {
       await app.db.update(aiProviders).set({ isDefault: false });
@@ -148,15 +168,19 @@ Provide concise, actionable answers.`,
     const provider = await app.db.query.aiProviders.findFirst({ where: eq(aiProviders.id, id) });
     if (!provider) return reply.code(404).send({ error: "Provider not found" });
 
-    const engine = new AIEngine({
+    const config = {
       type: provider.type,
       apiKey: provider.apiKey,
       model: provider.model || undefined,
       baseUrl: provider.baseUrl || undefined,
       enabled: true,
-    });
+    };
+    const result = await new AIEngine(config).testConnection();
+    if (result.ok) return result;
 
-    const result = await engine.testConnection();
-    return reply.code(result.ok ? 200 : 502).send(result);
+    const endpoint = redactUrl(getProviderEndpoint(config));
+    const raw = result.error ?? "Provider reply did not contain the expected OK";
+    const message = sanitizeErrorMessage(raw, { apiKey: provider.apiKey, baseUrl: config.baseUrl });
+    return reply.code(502).send({ ...result, error: `${message} (endpoint: ${endpoint})`, endpoint });
   });
 }

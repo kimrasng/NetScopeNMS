@@ -255,6 +255,9 @@ export interface AIProvider {
   type: AIProviderType;
   model?: string | null;
   baseUrl?: string | null;
+  baseUrlHasSecrets?: boolean;
+  baseUrlHasCredentials?: boolean;
+  hasBaseUrl?: boolean;
   enabled: boolean;
   isDefault: boolean;
   createdAt: string;

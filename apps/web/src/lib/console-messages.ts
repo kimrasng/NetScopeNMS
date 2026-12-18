@@ -1,5 +1,7 @@
 import { lldpVerificationKo } from "./messages/lldp-verification";
+import { aiProviderKo } from "./messages/ai-provider";
 import { suggestionVerificationKo } from "./messages/suggestion-verification";
+import { deviceDetailKo } from "./messages/device-detail";
 import { topologyPhysicalKo } from "./messages/topology-physical";
 import { rackImportKo } from "./messages/rack-import";
 // Literal English keys are used for new console copy; existing dotted keys remain supported.
@@ -251,3 +253,6 @@ Object.assign(consoleKo, {
 
 Object.assign(consoleKo, suggestionVerificationKo);
 Object.assign(consoleKo, lldpVerificationKo);
+
+Object.assign(consoleKo, aiProviderKo);
+Object.assign(consoleKo, deviceDetailKo);

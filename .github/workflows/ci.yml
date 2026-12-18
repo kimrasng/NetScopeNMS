@@ -122,6 +122,11 @@ jobs:
           done
           tail -50 /tmp/netpulse-ci-web.log
           exit 1
+      - name: AI provider integration (mock providers)
+        run: node scripts/ai-test.mjs
+        env:
+          TEST_API_URL: http://127.0.0.1:4000
+          MOCK_PORT: "14567"
       - name: Seed QA device fixtures for browser tests
         run: node scripts/qa/seed-ci-fixtures.mjs
       - run: yarn test:e2e
@@ -144,3 +149,53 @@ jobs:
           name: api-log-on-failure
           path: /tmp/netpulse-ci-api.log
           retention-days: 3
+
+  qa-lab-cabling:
+    name: QA lab cabling
+    # Informational until stable; never blocks merges.
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE: docker compose -f docker-compose.qa.yml --profile cabling
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create empty QA secrets file
+        run: touch .env.test.local
+      - uses: docker/setup-buildx-action@v3
+      - name: Build QA API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: api
+          load: true
+          tags: netpulse-qa-api
+          cache-from: type=gha,scope=qa-lab-api
+          cache-to: type=gha,mode=max,scope=qa-lab-api
+      - name: Start QA lab (database, redis, API, cabling devices)
+        run: $COMPOSE up -d --wait --wait-timeout 300 --no-build postgres redis api cabling-a cabling-b cabling-c
+      - name: Initialize fixtures on the empty database
+        run: $COMPOSE exec -T api node scripts/integration-test.mjs
+      - name: Run cabling scenario
+        run: $COMPOSE exec -T api node --import tsx scripts/qa/cabling-test.mjs
+      - name: Collect results
+        if: always()
+        run: |
+          mkdir -p qa-cabling
+          $COMPOSE cp api:/qa/cabling-results.json qa-cabling/cabling-results.json || true
+          $COMPOSE logs --no-color > qa-cabling/compose.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-cabling-results
+          path: qa-cabling/cabling-results.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: qa-cabling-compose-logs
+          path: qa-cabling/compose.log
+          retention-days: 3
+      - name: Stop QA lab
+        if: always()
+        run: $COMPOSE down -v
