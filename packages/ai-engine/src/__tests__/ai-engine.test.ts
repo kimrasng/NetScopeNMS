@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { AIEngine } from "../index.js";
+import { AIEngine, getProviderEndpoint } from "../index.js";
 import type { AIProviderConfig, RcaResult } from "../index.js";
 
 function makeConfig(overrides: Partial<AIProviderConfig> = {}): AIProviderConfig {
@@ -203,7 +203,7 @@ describe("AIEngine", () => {
     });
 
     it("throws for unknown provider type", async () => {
-      const engine = new AIEngine(makeConfig({ type: "unknown" as any }));
+      const engine = new AIEngine(makeConfig({ type: "unknown" as unknown as AIProviderConfig["type"] }));
       const result = await engine.testConnection();
 
       expect(result.ok).toBe(false);
@@ -259,7 +259,7 @@ describe("AIEngine", () => {
       const result = await engine.testConnection();
 
       expect(result.ok).toBe(false);
-      expect(result.error).toBe("Network error");
+      expect(result.error).toBe("OpenAI request failed: Network error");
     });
 
     it("uses default model name when model not specified", async () => {
@@ -271,7 +271,7 @@ describe("AIEngine", () => {
       const engine = new AIEngine(makeConfig({ model: undefined }));
       const result = await engine.testConnection();
 
-      expect(result.model).toBe("default");
+      expect(result.model).toBe("gpt-4o");
     });
   });
 
@@ -318,6 +318,39 @@ describe("AIEngine", () => {
       fetchMock.mockResolvedValueOnce(reply);
       await new AIEngine(makeConfig()).generateRCA(base);
       expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content).not.toContain("Physical location");
+    });
+  });
+
+  describe("custom base URL", () => {
+    it("OpenAI appends the path to a bare base and keeps the Bearer header", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ choices: [{ message: { content: "OK" } }] }) });
+      await new AIEngine(makeConfig({ baseUrl: "https://gw.example.com/v1/" })).testConnection();
+      expect(fetchMock.mock.calls[0][0]).toBe("https://gw.example.com/v1/chat/completions");
+      expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer test-key");
+    });
+
+    it("OpenAI keeps a stored full endpoint unchanged", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ choices: [{ message: { content: "OK" } }] }) });
+      await new AIEngine(makeConfig({ baseUrl: "http://localhost:11434/v1/chat/completions" })).testConnection();
+      expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:11434/v1/chat/completions");
+    });
+
+    it("Claude uses the proxy base with x-api-key", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ content: [{ text: "OK" }] }) });
+      await new AIEngine(makeConfig({ type: "claude", baseUrl: "https://proxy.example.com" })).testConnection();
+      expect(fetchMock.mock.calls[0][0]).toBe("https://proxy.example.com/v1/messages");
+      expect(fetchMock.mock.calls[0][1].headers["x-api-key"]).toBe("test-key");
+    });
+
+    it("Gemini uses the proxy base with x-goog-api-key", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: "OK" }] } }] }) });
+      await new AIEngine(makeConfig({ type: "gemini", model: "gemini-2.0-flash", baseUrl: "https://proxy.example.com" })).testConnection();
+      expect(fetchMock.mock.calls[0][0]).toBe("https://proxy.example.com/v1beta/models/gemini-2.0-flash:generateContent");
+      expect(fetchMock.mock.calls[0][1].headers["x-goog-api-key"]).toBe("test-key");
+    });
+
+    it("getProviderEndpoint reports the resolved URL", () => {
+      expect(getProviderEndpoint(makeConfig({ type: "gemini", model: undefined }))).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent");
     });
   });
 

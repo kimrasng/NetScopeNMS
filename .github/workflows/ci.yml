@@ -122,6 +122,11 @@ jobs:
           done
           tail -50 /tmp/netpulse-ci-web.log
           exit 1
+      - name: AI provider integration (mock providers)
+        run: node scripts/ai-test.mjs
+        env:
+          TEST_API_URL: http://127.0.0.1:4000
+          MOCK_PORT: "14567"
       - name: Seed QA device fixtures for browser tests
         run: node scripts/qa/seed-ci-fixtures.mjs
       - run: yarn test:e2e

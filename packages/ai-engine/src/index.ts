@@ -3,6 +3,13 @@
  * Supports: OpenAI (GPT), Google Gemini, Anthropic Claude, Custom API
  */
 
+import { AI_DEFAULT_MODELS } from "@netpulse/shared/ai-defaults";
+import { resolveProviderUrl, DEFAULT_GEMINI_MODEL } from "./provider-url.js";
+import { describeHttpError, describeNetworkError, sanitizeErrorMessage } from "./errors.js";
+
+export { resolveProviderUrl, redactUrl, maskUrlSecrets, restoreMaskedSecrets, SECRET_PLACEHOLDER } from "./provider-url.js";
+export { sanitizeErrorMessage, summarizeErrorBody } from "./errors.js";
+
 // ─── Types ───────────────────────────────────────────
 
 export type AIProviderType = "openai" | "gemini" | "claude" | "custom";
@@ -40,27 +47,59 @@ interface AIResponse {
   text: string;
 }
 
+interface OpenAIResponseBody {
+  choices?: { message?: { content?: string } }[];
+  text?: string;
+  response?: string;
+}
+
+interface ClaudeResponseBody {
+  content?: { text?: string }[];
+}
+
+const URGENCIES: readonly RcaResult["urgency"][] = ["critical", "high", "medium", "low"];
+
+export function getProviderEndpoint(config: AIProviderConfig): string {
+  return resolveProviderUrl(config.type, config.baseUrl, config.type === "gemini" ? config.model || DEFAULT_GEMINI_MODEL : config.model);
+}
+
 // ─── Provider Implementations ────────────────────────
 
-function providerFetch(config: AIProviderConfig, url: string, options: RequestInit) {
-  return fetch(url, { ...options, signal: AbortSignal.timeout(config.timeoutMs ?? 60000) });
+const DEFAULT_TIMEOUT_MS = 60000;
+
+async function providerFetch(config: AIProviderConfig, name: string, url: string, options: RequestInit) {
+  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err) {
+    throw new Error(describeNetworkError(name, err, timeoutMs));
+  }
+  if (!res.ok) throw new Error(await describeHttpError(name, res));
+  return res;
+}
+
+async function readJson<T>(name: string, res: Response): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new Error(`${name} API returned a response that is not valid JSON`);
+  }
 }
 
 async function callOpenAI(config: AIProviderConfig, messages: ChatMessage[]): Promise<AIResponse> {
-  const model = config.model || "gpt-4o";
-  const url = config.baseUrl || "https://api.openai.com/v1/chat/completions";
-  const res = await providerFetch(config, url, {
+  const model = config.model || AI_DEFAULT_MODELS.openai;
+  const res = await providerFetch(config, "OpenAI", resolveProviderUrl("openai", config.baseUrl, model), {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
     body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 4096 }),
   });
-  if (!res.ok) throw new Error(`OpenAI API error: ${res.status} ${await res.text()}`);
-  const data = (await res.json()) as any;
+  const data = await readJson<OpenAIResponseBody>("OpenAI", res);
   return { text: data.choices?.[0]?.message?.content || "" };
 }
 
 async function callGemini(config: AIProviderConfig, messages: ChatMessage[]): Promise<AIResponse> {
-  const model = config.model || "gemini-2.0-flash";
+  const model = config.model || DEFAULT_GEMINI_MODEL;
   const systemMsg = messages.find((m) => m.role === "system");
   const userMsgs = messages.filter((m) => m.role !== "system");
   const contents = userMsgs.map((m) => ({
@@ -73,15 +112,14 @@ async function callGemini(config: AIProviderConfig, messages: ChatMessage[]): Pr
   const body: Record<string, unknown> = { contents, generationConfig };
   if (systemMsg) body.systemInstruction = { parts: [{ text: systemMsg.content }] };
 
-  const res = await providerFetch(config,
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+  const res = await providerFetch(config, "Gemini",
+    resolveProviderUrl("gemini", config.baseUrl, model),
     { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": config.apiKey }, body: JSON.stringify(body) },
   );
-  if (!res.ok) throw new Error(`Gemini API error: ${res.status} ${await res.text()}`);
-  const data = (await res.json()) as {
+  const data = await readJson<{
     candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
     promptFeedback?: { blockReason?: string };
-  };
+  }>("Gemini", res);
   const candidate = data.candidates?.[0];
   const text = candidate?.content?.parts?.filter(part => !part.thought && typeof part.text === "string").map(part => part.text).join("") ?? "";
   if (!text.trim()) throw new Error(`Gemini returned no answer text (${data.promptFeedback?.blockReason ?? candidate?.finishReason ?? "UNKNOWN"})`);
@@ -89,13 +127,13 @@ async function callGemini(config: AIProviderConfig, messages: ChatMessage[]): Pr
 }
 
 async function callClaude(config: AIProviderConfig, messages: ChatMessage[]): Promise<AIResponse> {
-  const model = config.model || "claude-sonnet-4-20250514";
+  const model = config.model || AI_DEFAULT_MODELS.claude;
   const systemMsg = messages.find((m) => m.role === "system");
   const nonSystemMsgs = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
-  const body: any = { model, messages: nonSystemMsgs, max_tokens: 4096, temperature: 0.3 };
+  const body: Record<string, unknown> = { model, messages: nonSystemMsgs, max_tokens: 4096, temperature: 0.3 };
   if (systemMsg) body.system = systemMsg.content;
 
-  const res = await providerFetch(config, "https://api.anthropic.com/v1/messages", {
+  const res = await providerFetch(config, "Claude", resolveProviderUrl("claude", config.baseUrl, model), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -104,14 +142,13 @@ async function callClaude(config: AIProviderConfig, messages: ChatMessage[]): Pr
     },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`Claude API error: ${res.status} ${await res.text()}`);
-  const data = (await res.json()) as any;
+  const data = await readJson<ClaudeResponseBody>("Claude", res);
   return { text: data.content?.[0]?.text || "" };
 }
 
 async function callCustom(config: AIProviderConfig, messages: ChatMessage[]): Promise<AIResponse> {
   if (!config.baseUrl) throw new Error("Custom provider requires baseUrl");
-  const res = await providerFetch(config, config.baseUrl, {
+  const res = await providerFetch(config, "Custom", config.baseUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -119,20 +156,28 @@ async function callCustom(config: AIProviderConfig, messages: ChatMessage[]): Pr
     },
     body: JSON.stringify({ model: config.model || "default", messages, temperature: 0.3, max_tokens: 4096 }),
   });
-  if (!res.ok) throw new Error(`Custom API error: ${res.status} ${await res.text()}`);
-  const data = (await res.json()) as any;
+  const data = await readJson<OpenAIResponseBody>("Custom", res);
   return { text: data.choices?.[0]?.message?.content || data.text || data.response || "" };
 }
 
 // ─── Router ──────────────────────────────────────────
 
 async function callProvider(config: AIProviderConfig, messages: ChatMessage[]): Promise<AIResponse> {
+  try {
+    return await dispatchProvider(config, messages);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(sanitizeErrorMessage(message, { apiKey: config.apiKey, baseUrl: config.baseUrl }));
+  }
+}
+
+function dispatchProvider(config: AIProviderConfig, messages: ChatMessage[]): Promise<AIResponse> {
   switch (config.type) {
     case "openai": return callOpenAI(config, messages);
     case "gemini": return callGemini(config, messages);
     case "claude": return callClaude(config, messages);
     case "custom": return callCustom(config, messages);
-    default: throw new Error(`Unknown AI provider: ${config.type}`);
+    default: return Promise.reject(new Error(`Unknown AI provider: ${config.type}`));
   }
 }
 
@@ -156,7 +201,7 @@ export class AIEngine {
   }
 
   getProviderType(): AIProviderType { return this.config.type; }
-  getModel(): string { return this.config.model || "default"; }
+  getModel(): string { return this.config.model || AI_DEFAULT_MODELS[this.config.type]; }
 
   private async call(messages: ChatMessage[]): Promise<string> {
     const result = await callProvider(this.config, messages);
@@ -192,7 +237,7 @@ Devices in the same rack or cabled together may share a root cause (power, cooli
       confidence: 50,
       affectedScope: [context.device.name],
       remediation: ["Investigate manually"],
-      urgency: (context.incident.severity as any) || "medium",
+      urgency: URGENCIES.find(level => level === context.incident.severity) ?? "medium",
       summary: text.slice(0, 200),
     });
   }
@@ -260,9 +305,9 @@ Only generate SELECT statements. Never modify data.`,
   async testConnection(): Promise<{ ok: boolean; error?: string; model?: string }> {
     try {
       const text = await this.call([{ role: "user", content: "Reply with exactly: OK" }]);
-      return { ok: text.includes("OK"), model: this.config.model || "default" };
-    } catch (err: any) {
-      return { ok: false, error: err.message };
+      return { ok: text.includes("OK"), model: this.config.model || AI_DEFAULT_MODELS[this.config.type] };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
 }
