@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveProviderUrl, redactUrl } from "../provider-url.js";
+import { resolveProviderUrl, redactUrl, maskUrlSecrets, restoreMaskedSecrets } from "../provider-url.js";
 
 describe("resolveProviderUrl", () => {
   describe("official endpoints", () => {
@@ -100,5 +100,18 @@ describe("redactUrl", () => {
   });
   it("falls back for unparsable input", () => {
     expect(redactUrl("not a url?key=secret&a=1")).toBe("not a url?a=1");
+  });
+});
+
+describe("maskUrlSecrets / restoreMaskedSecrets", () => {
+  it("keeps parameter names and masks secret values and userinfo", () => {
+    expect(maskUrlSecrets("http://u:p@h/v1?api-version=1&key=abc&Sig=d")).toEqual({ url: "http://h/v1?api-version=1&key=***&Sig=***", hasSecrets: true, hasCredentials: true });
+    expect(maskUrlSecrets("https://h/v1?api-version=1")).toEqual({ url: "https://h/v1?api-version=1", hasSecrets: false, hasCredentials: false });
+  });
+
+  it("restores placeholders from the stored URL and keeps typed values", () => {
+    expect(restoreMaskedSecrets("https://h/v1?key=***&a=2", "https://h/v1?a=1&key=real")).toBe("https://h/v1?key=real&a=2");
+    expect(restoreMaskedSecrets("https://h/v1?key=new", "https://h/v1?key=real")).toBe("https://h/v1?key=new");
+    expect(restoreMaskedSecrets("https://h/v1?key=***", null)).toBe("https://h/v1?key=***");
   });
 });

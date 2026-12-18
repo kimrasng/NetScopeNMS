@@ -7,7 +7,7 @@ import { AI_DEFAULT_MODELS } from "@netpulse/shared/ai-defaults";
 import { resolveProviderUrl, DEFAULT_GEMINI_MODEL } from "./provider-url.js";
 import { describeHttpError, describeNetworkError, sanitizeErrorMessage } from "./errors.js";
 
-export { resolveProviderUrl, redactUrl } from "./provider-url.js";
+export { resolveProviderUrl, redactUrl, maskUrlSecrets, restoreMaskedSecrets, SECRET_PLACEHOLDER } from "./provider-url.js";
 export { sanitizeErrorMessage, summarizeErrorBody } from "./errors.js";
 
 // ─── Types ───────────────────────────────────────────

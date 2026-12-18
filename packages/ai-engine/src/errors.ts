@@ -61,7 +61,7 @@ function pickMessage(value: unknown): string | undefined {
   if (Array.isArray(value)) return value.map(pickMessage).find(Boolean);
   if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    return pickMessage(record.message) ?? pickMessage(record.detail) ?? pickMessage(record.error);
+    return pickMessage(record.message) ?? pickMessage(record.detail) ?? pickMessage(record.errors) ?? pickMessage(record.error) ?? pickMessage(record.innererror) ?? pickMessage(record.innerError);
   }
   return undefined;
 }

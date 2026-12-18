@@ -13,3 +13,16 @@ export function hasUrlCredentials(value: string): boolean {
     return false;
   }
 }
+
+const PROVIDER_ERROR_MESSAGES = [
+  "Remove the user name and password from the URL; use the API key field",
+  "Enter an HTTP or HTTPS URL.",
+];
+
+/** Translates provider validation errors such as "baseUrl: Enter an HTTP or HTTPS URL." */
+export function translateProviderError(message: string, t: (key: string) => string): string {
+  return message.split("; ").map(part => {
+    const text = part.replace(/^baseUrl: /, "");
+    return PROVIDER_ERROR_MESSAGES.includes(text) ? t(text) : part;
+  }).join("; ");
+}

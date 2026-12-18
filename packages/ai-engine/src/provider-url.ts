@@ -72,3 +72,53 @@ export function redactUrl(raw: string): string {
     return raw.replace(/\/\/[^/@\s]*@/, "//").replace(/([?&])(?:key|api[_-]?key|token|access[_-]?token|auth|authorization|secret|signature|sig)=[^&#\s]*&?/gi, "$1").replace(/[?&]$/, "");
   }
 }
+
+// ─── Masking for display ─────────────────────────────
+
+export const SECRET_PLACEHOLDER = "***";
+
+export interface MaskedUrl {
+  url: string;
+  hasSecrets: boolean;
+  hasCredentials: boolean;
+}
+
+/** Keeps parameter names but replaces secret query values with a placeholder and drops userinfo. */
+export function maskUrlSecrets(raw: string): MaskedUrl {
+  try {
+    const url = new URL(raw);
+    const hasCredentials = Boolean(url.username || url.password);
+    let hasSecrets = hasCredentials;
+    url.username = "";
+    url.password = "";
+    for (const [name, value] of [...url.searchParams]) {
+      if (!SECRET_PARAM.test(name) || !value) continue;
+      hasSecrets = true;
+      url.searchParams.set(name, SECRET_PLACEHOLDER);
+    }
+    return { url: url.toString().replace(/%2A%2A%2A/g, SECRET_PLACEHOLDER), hasSecrets, hasCredentials };
+  } catch {
+    const redacted = redactUrl(raw);
+    return { url: redacted, hasSecrets: redacted !== raw, hasCredentials: /\/\/[^/@\s]*@/.test(raw) };
+  }
+}
+
+/** Replaces placeholder values in a submitted URL with the secrets of the stored URL (matched by parameter name). */
+export function restoreMaskedSecrets(submitted: string, stored: string | null | undefined): string {
+  if (!stored) return submitted;
+  try {
+    const next = new URL(submitted);
+    const previous = new URL(stored);
+    let changed = false;
+    for (const [name, value] of [...next.searchParams]) {
+      if (value !== SECRET_PLACEHOLDER || !SECRET_PARAM.test(name)) continue;
+      const original = previous.searchParams.get(name);
+      if (original === null) continue;
+      next.searchParams.set(name, original);
+      changed = true;
+    }
+    return changed ? next.toString() : submitted;
+  } catch {
+    return submitted;
+  }
+}

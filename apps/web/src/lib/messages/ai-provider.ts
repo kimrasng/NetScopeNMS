@@ -7,6 +7,9 @@ export const aiProviderKo: Record<string, string> = {
   "Enter the full endpoint URL of the OpenAI-compatible API. It is called as-is.": "OpenAI 호환 API의 전체 엔드포인트 URL을 입력하세요. 입력한 URL을 그대로 호출합니다.",
   "Base URL is required for a custom provider.": "사용자 지정 제공자에는 Base URL이 필요합니다.",
   "Remove the user name and password from the URL; use the API key field": "URL에서 사용자 이름과 비밀번호를 제거하고 API 키 필드를 사용하세요.",
+  "Enter an HTTP or HTTPS URL.": "HTTP 또는 HTTPS URL을 입력하세요.",
+  "The stored base URL contains a user name or password. Remove it from the URL and use the API key field.": "저장된 Base URL에 사용자 이름 또는 비밀번호가 포함되어 있습니다. URL에서 제거하고 API 키 필드를 사용하세요.",
+  "Secret values in the URL query are masked (***). Keep *** to keep the stored value, or type a new value to replace it.": "URL 쿼리의 비밀 값은 ***로 가려져 있습니다. 저장된 값을 유지하려면 ***를 그대로 두고, 바꾸려면 새 값을 입력하세요.",
   "(default)": "(기본값)",
   "Leave empty to use the default model:": "비워두면 기본 모델을 사용합니다:",
 };

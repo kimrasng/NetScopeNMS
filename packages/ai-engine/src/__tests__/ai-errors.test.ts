@@ -37,6 +37,12 @@ describe("HTTP error messages", () => {
     expect(summarizeErrorBody('{"detail":"Not authenticated"}')).toBe("Not authenticated");
   });
 
+  it("reads Cloudflare-style errors arrays and nested inner errors", () => {
+    expect(summarizeErrorBody('{"success":false,"errors":[{"code":10000,"message":"Authentication error"}],"messages":[],"result":null}')).toBe("Authentication error");
+    expect(summarizeErrorBody('{"errors":["first problem","second"]}')).toBe("first problem");
+    expect(summarizeErrorBody('{"error":{"code":"x","innererror":{"message":"deployment missing"}}}')).toBe("deployment missing");
+  });
+
   it("strips and truncates HTML pages", async () => {
     const html = `<!DOCTYPE html><html><head><style>.a{color:red}</style><script>var x=1</script></head><body><h1>404</h1><p>This page could not be found.</p>${"<div>filler text</div>".repeat(300)}</body></html>`;
     failWith(404, "Not Found", html);
