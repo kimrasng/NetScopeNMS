@@ -1,3 +1,4 @@
+import { aiProviderKo } from "./messages/ai-provider";
 import { suggestionVerificationKo } from "./messages/suggestion-verification";
 import { deviceDetailKo } from "./messages/device-detail";
 import { topologyPhysicalKo } from "./messages/topology-physical";
@@ -252,4 +253,6 @@ Object.assign(consoleKo, {
 
 Object.assign(consoleKo, suggestionVerificationKo);
 Object.assign(consoleKo, cablingUxKo);
+
+Object.assign(consoleKo, aiProviderKo);
 Object.assign(consoleKo, deviceDetailKo);
