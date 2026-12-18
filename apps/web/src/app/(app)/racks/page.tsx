@@ -71,7 +71,7 @@ export default function RacksPage() {
         { id: "name", header: t("common.name"), sortingField: "name", cell: rack => <Button variant="inline-link" onClick={() => router.push(`/racks/${rack.id}`)}>{rack.name}</Button> },
         { id: "site", header: t("Site"), sortingField: "site", cell: rack => rack.site ?? "—" },
         { id: "room", header: t("Room"), sortingField: "room", cell: rack => rack.room ?? "—" },
-        { id: "usage", header: t("Space used"), cell: rack => <ProgressBar value={Math.min(100, Math.round(((rack.usedUnits ?? 0) / rack.totalUnits) * 100))} additionalInfo={`${rack.usedUnits ?? 0} / ${rack.totalUnits}U`} variant="standalone" /> },
+        { id: "usage", header: t("Space used"), cell: rack => <SpaceBetween size="xxxs"><ProgressBar value={Math.min(100, Math.round(((rack.usedUnits ?? 0) / rack.totalUnits) * 100))} variant="standalone" ariaLabel={`${rack.usedUnits ?? 0} / ${rack.totalUnits}U`} /><Box variant="small" color="text-body-secondary">{`${rack.usedUnits ?? 0} / ${rack.totalUnits}U`}</Box></SpaceBetween> },
         { id: "devices", header: t("Devices"), cell: rack => rack.deviceCount ?? 0 },
         ...(manage ? [{ id: "actions", header: t("common.actions"), cell: (rack: Rack) => <SpaceBetween direction="horizontal" size="s"><Button variant="inline-link" onClick={() => open({ id: rack.id, name: rack.name, site: rack.site ?? "", room: rack.room ?? "", totalUnits: String(rack.totalUnits), descendingUnits: rack.descendingUnits, notes: rack.notes ?? "" })}>{t("common.edit")}</Button><Button variant="inline-link" onClick={() => { setFormError(""); setDeleting(rack); }}>{t("common.delete")}</Button></SpaceBetween> }] : []),
       ]} />
