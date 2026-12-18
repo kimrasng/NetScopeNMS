@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { racks, rackUnits, devices, devicePorts } from "@netpulse/shared";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { assertDeviceAccess, HttpError } from "../services/access.js";
 import { bodySchema } from "../services/contracts.js";
 import { DUPLICATE_RACK_MESSAGE, findUnitConflict, fitsInRack, occupiedMessage, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace } from "../services/racks.js";
+import { rackVisible } from "../services/rack-access.js";
 import { logAudit } from "./audit-logs.js";
 
 const optionalText = z.string().max(255).nullable().optional().transform(value => {
@@ -69,19 +70,25 @@ async function assertPlacement(tx: Tx, rack: typeof racks.$inferSelect, span: { 
 }
 
 export async function rackRoutes(app: FastifyInstance) {
-  app.get("/", { preHandler: [authenticate] }, async () => {
+  app.get("/", { preHandler: [authenticate] }, async request => {
+    const allowed = request.userDeviceIds;
+    const deviceCount = allowed === null
+      ? sql<number>`(select count(*) from rack_units ru where ru.rack_id = racks.id and ru.device_id is not null)`
+      : !allowed?.length
+        ? sql<number>`0`
+        : sql<number>`(select count(*) from rack_units ru where ru.rack_id = racks.id and ${inArray(sql`ru.device_id`, allowed)})`;
     const data = await app.db.select({
       id: racks.id, name: racks.name, site: racks.site, room: racks.room, totalUnits: racks.totalUnits,
       descendingUnits: racks.descendingUnits, notes: racks.notes, createdAt: racks.createdAt, updatedAt: racks.updatedAt,
-      usedUnits: sql<number>`coalesce((select sum(ru.height_units) from rack_units ru where ru.rack_id = racks.id and ru.kind <> 'blank'), 0)`.mapWith(Number),
-      deviceCount: sql<number>`(select count(*) from rack_units ru where ru.rack_id = racks.id and ru.device_id is not null)`.mapWith(Number),
-    }).from(racks).orderBy(racks.site, racks.room, racks.name);
+      usedUnits: sql<number>`(select count(distinct occupied.u) from rack_units ru cross join lateral generate_series(ru.start_unit, ru.start_unit + ru.height_units - 1) as occupied(u) where ru.rack_id = racks.id)`.mapWith(Number),
+      deviceCount: deviceCount.mapWith(Number),
+    }).from(racks).where(rackVisible(request, racks.id)).orderBy(racks.site, racks.room, racks.name);
     return { data };
   });
 
-  app.get("/panels", { preHandler: [authenticate] }, async () => {
+  app.get("/panels", { preHandler: [authenticate] }, async request => {
     const data = await app.db.select({ id: rackUnits.id, label: rackUnits.label, rackId: racks.id, rackName: racks.name, startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits })
-      .from(rackUnits).innerJoin(racks, eq(racks.id, rackUnits.rackId)).where(eq(rackUnits.kind, "patch_panel")).orderBy(racks.name, rackUnits.startUnit);
+      .from(rackUnits).innerJoin(racks, eq(racks.id, rackUnits.rackId)).where(and(eq(rackUnits.kind, "patch_panel"), rackVisible(request, racks.id))).orderBy(racks.name, rackUnits.startUnit);
     return { data };
   });
 
@@ -97,7 +104,7 @@ export async function rackRoutes(app: FastifyInstance) {
 
   app.get("/:id", { preHandler: [authenticate] }, async request => {
     const { id } = request.params as { id: string };
-    const [rack] = await app.db.select().from(racks).where(eq(racks.id, id));
+    const [rack] = await app.db.select().from(racks).where(and(eq(racks.id, id), rackVisible(request, racks.id)));
     if (!rack) throw new HttpError(404, "Rack not found");
     const rows = await app.db.select({
       id: rackUnits.id, rackId: rackUnits.rackId, deviceId: rackUnits.deviceId, kind: rackUnits.kind, label: rackUnits.label,

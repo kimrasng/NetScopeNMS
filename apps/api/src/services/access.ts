@@ -17,6 +17,12 @@ export async function loadPrincipal(db: Database, id: string) {
   return { user, deviceIds: allowed?.map(d => d.id) ?? null };
 }
 
+export const EMPTY_RESTRICTED_SCOPE_MESSAGE = "Restricted access needs at least one device or group";
+
+export function assertRestrictedScopeNotEmpty(scope: string, deviceIds: readonly string[] | null | undefined, groupIds: readonly string[] | null | undefined) {
+  if (scope === "restricted" && !deviceIds?.length && !groupIds?.length) throw new HttpError(400, EMPTY_RESTRICTED_SCOPE_MESSAGE);
+}
+
 export function deviceScope(request: FastifyRequest, column: AnyColumn | SQL): SQL {
   const ids = request.userDeviceIds;
   return ids === null ? sql`true` : ids?.length ? inArray(sql`${column}`, ids) : sql`false`;
