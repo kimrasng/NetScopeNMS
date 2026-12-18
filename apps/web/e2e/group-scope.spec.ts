@@ -1,9 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { paceBrowserTest } from "./pace";
 
-test.beforeEach(async () => {
-  const delay = Number(process.env.QA_BROWSER_PACE_MS ?? 0);
-  if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
-});
+test.beforeEach(paceBrowserTest);
 
 const apiUrl = process.env.TEST_API_URL ?? "http://localhost:4000";
 const password = "QA-local-2026!";
@@ -54,13 +52,12 @@ function expectNoOutData(value: unknown, label: string) {
   for (const secret of OUT_SECRETS) expect(text, `${label} must not contain ${secret}`).not.toContain(secret);
 }
 
-async function login(page: Page) {
-  await page.addInitScript(() => localStorage.setItem("netpulse_locale", "en"));
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill("qa-group@example.test");
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/(dashboard|dashboards)/);
+async function login(page: Page, request: APIRequestContext) {
+  const jwt = await token(request, "qa-group@example.test");
+  await page.addInitScript(value => {
+    localStorage.setItem("netpulse_locale", "en");
+    localStorage.setItem("netpulse_token", value);
+  }, jwt);
 }
 
 async function bodyText(page: Page) {
@@ -69,7 +66,7 @@ async function bodyText(page: Page) {
 
 test("rack detail shows OUT equipment only as Restricted units", async ({ page, request }) => {
   const { rackId } = await fixtures(request);
-  await login(page);
+  await login(page, request);
   await page.goto(`/racks/${rackId}`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("QA Scope Rack");
   await expect(page.getByRole("button", { name: /^QA-Scope-In-1,/ })).toBeVisible();
@@ -88,7 +85,7 @@ test("rack detail shows OUT equipment only as Restricted units", async ({ page, 
 
 test("device cabling tab hides OUT peers and trace hops", async ({ page, request }) => {
   const { ids } = await fixtures(request);
-  await login(page);
+  await login(page, request);
   await page.goto(`/devices/${ids["QA-Scope-In-2"]}`);
   await page.getByRole("tab", { name: "Ports & cabling", exact: true }).click();
   const direct = page.getByRole("row").filter({ hasText: "Gi2" });
@@ -112,7 +109,7 @@ test("device cabling tab hides OUT peers and trace hops", async ({ page, request
 
 test("cables page excludes OUT cables and masks verification", async ({ page, request }) => {
   await fixtures(request);
-  await login(page);
+  await login(page, request);
   await page.goto("/cables");
   await expect(page.getByRole("heading", { level: 1, name: "Cables" })).toBeVisible();
   const table = page.getByRole("table").first();
@@ -132,7 +129,7 @@ test("cables page excludes OUT cables and masks verification", async ({ page, re
 
 test("topology graph has no OUT nodes, links or placements", async ({ page, request }) => {
   await fixtures(request);
-  await login(page);
+  await login(page, request);
   await page.goto("/topology");
   const nodes = page.locator(".react-flow__node");
   await expect(nodes.first()).toBeVisible();
