@@ -4,26 +4,26 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import { api, ApiError } from "@/lib/api";
 import { getSocket } from "@/lib/socket";
 
-interface FetchState<T> { data: T | null; loading: boolean; error: string | null }
-type FetchAction<T> = { type: "loading" } | { type: "success"; data: T } | { type: "error"; error: string } | { type: "reset" };
+interface FetchState<T> { data: T | null; loading: boolean; refreshing: boolean; error: string | null }
+type FetchAction<T> = { type: "loading" } | { type: "success"; data: T } | { type: "error"; error: string } | { type: "reset"; loading: boolean };
 function fetchReducer<T>(state: FetchState<T>, action: FetchAction<T>): FetchState<T> {
   switch (action.type) {
-    case "loading": return { ...state, loading: true, error: null };
-    case "success": return { data: action.data, loading: false, error: null };
-    case "error": return { data: null, loading: false, error: action.error };
-    case "reset": return { data: null, loading: false, error: null };
+    case "loading": return state.data === null ? { ...state, loading: true, refreshing: false, error: null } : { ...state, refreshing: true };
+    case "success": return { data: action.data, loading: false, refreshing: false, error: null };
+    case "error": return state.data === null ? { data: null, loading: false, refreshing: false, error: action.error } : { ...state, refreshing: false };
+    case "reset": return { data: null, loading: action.loading, refreshing: false, error: null };
   }
 }
 
 export function useApi<T>(path: string | null, params?: Record<string, string | number | undefined>) {
-  const [state, dispatch] = useReducer(fetchReducer<T>, { data: null, loading: !!path, error: null });
+  const [state, dispatch] = useReducer(fetchReducer<T>, { data: null, loading: !!path, refreshing: false, error: null });
   const queryKey = JSON.stringify(Object.entries(params ?? {}).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b)));
   const controller = useRef<AbortController | null>(null);
   const revision = useRef(0);
   const refetch = useCallback(async () => {
     const current = ++revision.current;
     controller.current?.abort();
-    if (!path) { dispatch({ type: "reset" }); return; }
+    if (!path) { dispatch({ type: "reset", loading: false }); return; }
     const requestController = new AbortController();
     controller.current = requestController;
     dispatch({ type: "loading" });
@@ -37,11 +37,11 @@ export function useApi<T>(path: string | null, params?: Record<string, string | 
     }
   }, [path, queryKey]);
   useEffect(() => {
-    dispatch({ type: "reset" });
+    dispatch({ type: "reset", loading: !!path });
     void refetch();
     const revisionRef = revision;
     return () => { ++revisionRef.current; controller.current?.abort(); };
-  }, [refetch]);
+  }, [refetch, path]);
   useEffect(() => {
     if (!path) return;
     const socket = getSocket();

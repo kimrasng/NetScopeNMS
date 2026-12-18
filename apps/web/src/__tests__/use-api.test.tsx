@@ -43,12 +43,46 @@ describe("Monitoring fetch lifecycle", () => {
     await waitFor(() => expect(result.current.data?.status).toBe("warning"));
     unmount(); expect(mocks.listeners.size).toBe(0);
   });
-  it("clears stale results after a failed fetch and supports retry", async () => {
+  it("reports loading only for the initial load", async () => {
+    mocks.api.mockResolvedValue({ n: 1 });
+    const { result } = renderHook(() => useApi<{n:number}>("/api/devices"));
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.data?.n).toBe(1));
+    expect(result.current.loading).toBe(false);
+  });
+  it("keeps data and loading false during a background refetch", async () => {
+    let resolveSecond: (value: { n: number }) => void = () => {};
+    mocks.api.mockResolvedValueOnce({ n: 1 }).mockImplementationOnce(() => new Promise<{n:number}>(resolve => { resolveSecond = resolve; }));
+    const { result } = renderHook(() => useApi<{n:number}>("/api/devices"));
+    await waitFor(() => expect(result.current.data?.n).toBe(1));
+    act(() => { mocks.listeners.get("device:updated")?.(); });
+    await waitFor(() => expect(result.current.refreshing).toBe(true));
+    expect(result.current.loading).toBe(false); expect(result.current.data?.n).toBe(1);
+    await act(async () => { resolveSecond({ n: 2 }); });
+    expect(result.current.data?.n).toBe(2); expect(result.current.refreshing).toBe(false);
+  });
+  it("resets data and shows loading when the path changes", async () => {
+    mocks.api.mockResolvedValueOnce({ id: "a" }).mockImplementationOnce(() => new Promise(() => {}));
+    const { result, rerender } = renderHook(({ id }) => useApi<{id:string}>(`/api/devices/${id}`), { initialProps: { id: "a" } });
+    await waitFor(() => expect(result.current.data?.id).toBe("a"));
+    rerender({ id: "b" });
+    await waitFor(() => expect(result.current.data).toBeNull());
+    expect(result.current.loading).toBe(true);
+  });
+  it("keeps stale data on a background error and surfaces the error without data", async () => {
     mocks.api.mockResolvedValueOnce({ count: 3 }).mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ count: 4 });
     const { result } = renderHook(() => useApi<{count:number}>("/api/devices"));
     await waitFor(() => expect(result.current.data?.count).toBe(3));
     await act(async () => { await result.current.refetch(); });
-    expect(result.current.data).toBeNull(); expect(result.current.error).toBe("Request failed");
+    expect(result.current.data?.count).toBe(3); expect(result.current.error).toBeNull(); expect(result.current.refreshing).toBe(false);
+    await act(async () => { await result.current.refetch(); });
+    expect(result.current.data?.count).toBe(4);
+  });
+  it("shows the error when the initial load fails", async () => {
+    mocks.api.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ count: 4 });
+    const { result } = renderHook(() => useApi<{count:number}>("/api/devices"));
+    await waitFor(() => expect(result.current.error).toBe("Request failed"));
+    expect(result.current.data).toBeNull();
     await act(async () => { await result.current.refetch(); });
     expect(result.current.data?.count).toBe(4); expect(result.current.error).toBeNull();
   });
