@@ -64,8 +64,11 @@ export default function RackDetailPage() {
   const openAdd = (startUnit?: number) => openForm({ kind: "device", deviceId: "", label: "", startUnit: String(startUnit ?? 1), heightUnits: "1", face });
   const openEdit = (unit: RackUnit) => openForm({ id: unit.id, kind: unit.kind, deviceId: unit.deviceId ?? "", label: unit.label ?? "", startUnit: String(unit.startUnit), heightUnits: String(unit.heightUnits), face: unit.face });
 
+  const changeForm = (next: UnitForm) => { setFormError(""); setForm(next); };
+
   const save = async () => {
     if (!form || !rack) return;
+    setFormError("");
     const errors: Record<string, string> = {};
     const startUnit = Number(form.startUnit);
     const heightUnits = Number(form.heightUnits);
@@ -106,7 +109,7 @@ export default function RackDetailPage() {
   const [panelCount, setPanelCount] = useState("24");
 
   if (loading && !rack) return <Box textAlign="center" padding="xxl"><Spinner size="large" /></Box>;
-  if (error || !rack) return <Alert type="error" action={<Button onClick={() => router.push("/racks")}>{t("Racks")}</Button>}>{error ?? t("Rack not found")}</Alert>;
+  if (error || !rack) return <Alert type="error" action={<Button onClick={() => router.push("/racks")}>{t("Racks")}</Button>}>{error ? translateApiMessage(error, t) : t("Rack not found")}</Alert>;
 
   const kindLabel = (unit: RackUnit) => t(`rackUnit.${unit.kind}`);
   return <ContentLayout header={<Header variant="h1" description={[rack.site, rack.room].filter(Boolean).join(" · ") || undefined} actions={manage && <Button variant="primary" onClick={() => openAdd()}>{t("Add equipment")}</Button>}>{rack.name}</Header>}>
@@ -129,19 +132,19 @@ export default function RackDetailPage() {
           </Container>
           {panelMessage && <Alert type={panelMessage.type} dismissible onDismiss={() => setPanelMessage(null)}>{panelMessage.text}</Alert>}
           {!selected.restricted && selected.kind === "device" && selected.deviceId && <PortsTable key={`${selected.id}-${portsRevision}`} deviceId={selected.deviceId} canEdit={manage} actions={manage && <Button loading={busy} onClick={() => void syncInterfaces(selected)}>{t("Import interfaces as ports")}</Button>} />}
-          {selected.kind === "patch_panel" && <PortsTable key={`${selected.id}-${portsRevision}`} rackUnitId={selected.id} canEdit={manage} actions={manage && <SpaceBetween direction="horizontal" size="xs"><Input inputMode="numeric" value={panelCount} onChange={({ detail }) => setPanelCount(detail.value)} ariaLabel={t("Number of ports")} /><Button loading={busy} onClick={() => { const count = Number(panelCount); if (Number.isInteger(count) && count >= 1 && count <= 96) void generatePorts(selected, count); else setPanelMessage({ type: "error", text: t("Enter a whole number between 1 and 96.") }); }}>{t("Generate ports")}</Button></SpaceBetween>} />}
+          {selected.kind === "patch_panel" && <PortsTable key={`${selected.id}-${portsRevision}`} rackUnitId={selected.id} canEdit={manage} actions={manage && <FormField label={t("Number of port pairs (front/rear)")} constraintText={t("Each pair creates a front and a rear port")}><SpaceBetween direction="horizontal" size="xs"><Input inputMode="numeric" value={panelCount} onChange={({ detail }) => setPanelCount(detail.value)} /><Button loading={busy} onClick={() => { const count = Number(panelCount); if (Number.isInteger(count) && count >= 1 && count <= 96) void generatePorts(selected, count); else setPanelMessage({ type: "error", text: t("Enter a whole number between 1 and 96.") }); }}>{t("Generate ports")}</Button></SpaceBetween></FormField>} />}
         </SpaceBetween>}
       </SpaceBetween>
     </Grid>
 
     <Modal visible={!!form} onDismiss={() => setForm(null)} header={t(form?.id ? "Edit placement" : "Add equipment")} footer={<SpaceBetween direction="horizontal" size="xs"><Button variant="link" disabled={busy} onClick={() => setForm(null)}>{t("common.cancel")}</Button><Button loading={busy} variant="primary" onClick={save}>{t("common.save")}</Button></SpaceBetween>}>
       {form && <Form errorText={formError}><SpaceBetween size="m">
-        {!form.id && <FormField label={t("Equipment type")}><Select selectedOption={kindOptions.find(option => option.value === form.kind) ?? null} options={kindOptions} onChange={({ detail }) => setForm({ ...form, kind: detail.selectedOption.value as RackUnitKind })} /></FormField>}
-        {form.kind === "device" && !form.id && <FormField label={t("Device")} errorText={fieldErrors.deviceId}><Select selectedOption={deviceOptions.find(option => option.value === form.deviceId) ?? null} options={deviceOptions} filteringType="auto" statusType={devices.loading ? "loading" : "finished"} placeholder={t("Choose a device")} onChange={({ detail }) => setForm({ ...form, deviceId: detail.selectedOption.value ?? "" })} /></FormField>}
-        {form.kind !== "device" && <FormField label={t("Label")} errorText={fieldErrors.label}><Input value={form.label} onChange={({ detail }) => setForm({ ...form, label: detail.value })} /></FormField>}
-        <FormField label={t("Start unit")} errorText={fieldErrors.startUnit}><Input inputMode="numeric" value={form.startUnit} onChange={({ detail }) => setForm({ ...form, startUnit: detail.value })} /></FormField>
-        <FormField label={t("Height (U)")} errorText={fieldErrors.heightUnits}><Input inputMode="numeric" value={form.heightUnits} onChange={({ detail }) => setForm({ ...form, heightUnits: detail.value })} /></FormField>
-        <FormField label={t("Face")}><Select selectedOption={faceOptions.find(option => option.value === form.face) ?? null} options={faceOptions} onChange={({ detail }) => setForm({ ...form, face: detail.selectedOption.value as RackFace })} /></FormField>
+        {!form.id && <FormField label={t("Equipment type")}><Select selectedOption={kindOptions.find(option => option.value === form.kind) ?? null} options={kindOptions} onChange={({ detail }) => changeForm({ ...form, kind: detail.selectedOption.value as RackUnitKind })} /></FormField>}
+        {form.kind === "device" && !form.id && <FormField label={t("Device")} errorText={fieldErrors.deviceId}><Select selectedOption={deviceOptions.find(option => option.value === form.deviceId) ?? null} options={deviceOptions} filteringType="auto" statusType={devices.loading ? "loading" : "finished"} placeholder={t("Choose a device")} onChange={({ detail }) => changeForm({ ...form, deviceId: detail.selectedOption.value ?? "" })} /></FormField>}
+        {form.kind !== "device" && <FormField label={t("Label")} errorText={fieldErrors.label}><Input value={form.label} onChange={({ detail }) => changeForm({ ...form, label: detail.value })} /></FormField>}
+        <FormField label={t("Start unit")} errorText={fieldErrors.startUnit}><Input inputMode="numeric" value={form.startUnit} onChange={({ detail }) => changeForm({ ...form, startUnit: detail.value })} /></FormField>
+        <FormField label={t("Height (U)")} errorText={fieldErrors.heightUnits}><Input inputMode="numeric" value={form.heightUnits} onChange={({ detail }) => changeForm({ ...form, heightUnits: detail.value })} /></FormField>
+        <FormField label={t("Face")}><Select selectedOption={faceOptions.find(option => option.value === form.face) ?? null} options={faceOptions} onChange={({ detail }) => changeForm({ ...form, face: detail.selectedOption.value as RackFace })} /></FormField>
       </SpaceBetween></Form>}
     </Modal>
     <Modal visible={!!deleting} header={t("Remove from rack")} onDismiss={() => setDeleting(null)} footer={<SpaceBetween direction="horizontal" size="xs"><Button variant="link" onClick={() => setDeleting(null)}>{t("common.cancel")}</Button><Button loading={busy} variant="primary" onClick={remove}>{t("Remove")}</Button></SpaceBetween>}><SpaceBetween size="m">{formError && <Alert type="error">{formError}</Alert>}<Box variant="strong">{deleting?.deviceName ?? deleting?.label}</Box><Box>{t("Remove this equipment from the rack? Patch panel ports and their cables are deleted. Devices remain monitored.")}</Box></SpaceBetween></Modal>

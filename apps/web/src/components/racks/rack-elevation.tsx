@@ -1,6 +1,7 @@
 "use client";
 
 import { colorBackgroundContainerContent, colorBackgroundControlDisabled, colorBackgroundLayoutMain, colorBorderControlDefault, colorBorderDividerDefault, colorBorderItemFocused, colorTextBodyDefault, colorTextBodySecondary, colorTextStatusInactive } from "@cloudscape-design/design-tokens";
+import { useI18n } from "@/lib/i18n";
 import { statusColors } from "@/components/network/status-colors";
 import { freeUnits, rackRowIndex, unitLabelRange, unitsForFace, UNIT_HEIGHT_PX } from "@/lib/rack-layout";
 import type { RackDetail, RackUnit } from "@/lib/types";
@@ -17,11 +18,12 @@ interface RackElevationProps {
   unitAriaLabel: (unit: RackUnit, range: string) => string;
 }
 
-function unitTitle(unit: RackUnit) {
-  return unit.restricted ? unit.label ?? "" : unit.deviceName ?? unit.label ?? "";
+function unitTitle(unit: RackUnit, t: (key: string) => string) {
+  return unit.restricted ? t(unit.label ?? "") : unit.deviceName ?? unit.label ?? "";
 }
 
 export function RackElevation({ rack, face, selectedUnitId, canEdit, onSelectUnit, onSelectFree, freeLabel, unitAriaLabel }: RackElevationProps) {
+  const { t } = useI18n();
   const visible = unitsForFace(rack.units, face);
   const free = freeUnits(rack.units, rack.totalUnits, face);
   const height = rack.totalUnits * UNIT_HEIGHT_PX;
@@ -65,7 +67,7 @@ export function RackElevation({ rack, face, selectedUnitId, canEdit, onSelectUni
                 opacity: unit.face === "both" || unit.kind !== "blank" ? 1 : 0.7,
               }}
             >
-              <span className={styles.unitText}><strong>{unitTitle(unit)}</strong></span>
+              <span className={styles.unitText}><strong>{unitTitle(unit, t)}</strong></span>
               {unit.deviceIp && <span className={styles.unitText} style={{ color: colorTextBodySecondary }}>{unit.deviceIp}</span>}
             </button>
           );

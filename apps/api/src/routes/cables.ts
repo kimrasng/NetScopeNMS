@@ -12,6 +12,7 @@ import { bodySchema } from "../services/contracts.js";
 import { pagination, pageResult } from "../services/validation.js";
 import { traceCablePath } from "../services/racks.js";
 import { loadTraceData } from "../services/cable-trace.js";
+import { assertRackVisible, visibleRackIds } from "../services/rack-access.js";
 import { logAudit } from "./audit-logs.js";
 
 const cableFields = {
@@ -54,8 +55,10 @@ interface PortDetail {
   rackId: string | null; rackName: string | null;
 }
 
-async function loadPortDetails(db: Db | Tx, ids: string[]): Promise<Map<string, PortDetail>> {
-  if (ids.length === 0) return new Map<string, PortDetail>();
+type VisiblePortDetail = PortDetail & { rackHidden: boolean };
+
+async function loadPortDetails(db: Db | Tx, request: FastifyRequest, ids: string[]): Promise<Map<string, VisiblePortDetail>> {
+  if (ids.length === 0) return new Map<string, VisiblePortDetail>();
   const rows = await db.select({
     id: devicePorts.id, name: devicePorts.name, label: devicePorts.label, portType: devicePorts.portType, side: devicePorts.side,
     pairedPortId: devicePorts.pairedPortId, deviceId: devicePorts.deviceId, deviceName: devices.name, deviceStatus: devices.status,
@@ -66,11 +69,24 @@ async function loadPortDetails(db: Db | Tx, ids: string[]): Promise<Map<string, 
     .leftJoin(rackUnits, or(eq(rackUnits.id, devicePorts.rackUnitId), eq(rackUnits.deviceId, devicePorts.deviceId)))
     .leftJoin(racks, eq(racks.id, rackUnits.rackId))
     .where(inArray(devicePorts.id, ids));
-  return new Map(rows.map(row => [row.id, row]));
+  const visible = await visibleRackIds(db as Db, request, rows.flatMap(row => (row.rackId ? [row.rackId] : [])));
+  const details = new Map<string, VisiblePortDetail>();
+  for (const row of rows) {
+    const hidden = Boolean(row.rackId) && !visible.has(row.rackId!);
+    details.set(row.id, hidden
+      ? { ...row, rackHidden: true, unitLabel: null, startUnit: null, heightUnits: null, rackUnitId: null, rackId: null, rackName: null }
+      : { ...row, rackHidden: false });
+  }
+  return details;
 }
 
-async function assertPortAccess(request: FastifyRequest, port: { deviceId: string | null }) {
+async function assertPortAccess(request: FastifyRequest, port: { deviceId: string | null; rackUnitId?: string | null }) {
   if (port.deviceId) await assertDeviceAccess(request, port.deviceId);
+  else if (port.rackUnitId && request.userDeviceIds !== null) {
+    const [unit] = await request.server.db.select({ rackId: rackUnits.rackId }).from(rackUnits).where(eq(rackUnits.id, port.rackUnitId));
+    if (!unit) throw new HttpError(404, "Port not found");
+    await assertRackVisible(request, unit.rackId);
+  }
 }
 
 async function assertPortsFree(tx: Tx, portIds: string[], ignoreCableId?: string) {
@@ -90,19 +106,20 @@ export async function cableRoutes(app: FastifyInstance) {
   app.get("/ports", { preHandler: [authenticate] }, async request => {
     const query = portQuerySchema.parse(request.query);
     if (!query.deviceId && !query.rackUnitId) throw new HttpError(400, "deviceId or rackUnitId is required");
+    if (query.rackUnitId) await assertPortAccess(request, { deviceId: null, rackUnitId: query.rackUnitId });
     const rows = await app.db.select().from(devicePorts)
       .where(and(query.deviceId ? eq(devicePorts.deviceId, query.deviceId) : undefined, query.rackUnitId ? eq(devicePorts.rackUnitId, query.rackUnitId) : undefined, portVisible(request, devicePorts.deviceId)))
       .orderBy(asc(devicePorts.side), asc(sql`length(${devicePorts.name})`), asc(devicePorts.name));
     const portIds = rows.map(port => port.id);
     const connected = portIds.length === 0 ? [] : await app.db.select().from(cables).where(and(inArray(cables.status, ["confirmed", "suggested"]), or(inArray(cables.portAId, portIds), inArray(cables.portBId, portIds))));
     const peerIds = connected.map(cable => (portIds.includes(cable.portAId) ? cable.portBId : cable.portAId));
-    const peers = await loadPortDetails(app.db, peerIds);
+    const peers = await loadPortDetails(app.db, request, peerIds);
     const allowed = request.userDeviceIds === null ? null : new Set(request.userDeviceIds);
     const data = rows.map(port => {
       const cable = connected.filter(item => item.portAId === port.id || item.portBId === port.id).sort(item => (item.status === "confirmed" ? -1 : 1))[0];
       const peerId = cable ? (cable.portAId === port.id ? cable.portBId : cable.portAId) : null;
       const peer = peerId ? peers.get(peerId) : undefined;
-      const hidden = peer?.deviceId && allowed && !allowed.has(peer.deviceId);
+      const hidden = peer && ((peer.deviceId && allowed && !allowed.has(peer.deviceId)) || peer.rackHidden);
       return { ...port, cable: cable ?? null, peer: peer && !hidden ? peer : null, peerRestricted: Boolean(hidden) };
     });
     return { data };
@@ -171,8 +188,9 @@ export async function cableRoutes(app: FastifyInstance) {
       app.db.select({ cable: cables }).from(cables).innerJoin(portA, eq(portA.id, cables.portAId)).innerJoin(portB, eq(portB.id, cables.portBId)).where(where).orderBy(cables.status, sql`${cables.createdAt} desc`).limit(limit).offset(offset),
       app.db.select({ total: sql<number>`count(*)` }).from(cables).innerJoin(portA, eq(portA.id, cables.portAId)).innerJoin(portB, eq(portB.id, cables.portBId)).where(where),
     ]);
-    const details = await loadPortDetails(app.db, rows.flatMap(row => [row.cable.portAId, row.cable.portBId]));
-    const data = rows.map(({ cable }) => ({ ...cable, portA: details.get(cable.portAId) ?? null, portB: details.get(cable.portBId) ?? null }));
+    const details = await loadPortDetails(app.db, request, rows.flatMap(row => [row.cable.portAId, row.cable.portBId]));
+    const shown = (id: string) => { const detail = details.get(id); return detail && !detail.rackHidden ? detail : null; };
+    const data = rows.map(({ cable }) => ({ ...cable, portA: shown(cable.portAId), portB: shown(cable.portBId) }));
     return pageResult(data, page, limit, Number(count.total));
   });
 
@@ -294,11 +312,11 @@ export async function cableRoutes(app: FastifyInstance) {
 
     const data = await loadTraceData(app.db, portId);
     const trace = traceCablePath(portId, data.ports, data.cables);
-    const details = await loadPortDetails(app.db, trace.hops.map(hop => hop.portId));
+    const details = await loadPortDetails(app.db, request, trace.hops.map(hop => hop.portId));
     const allowed = request.userDeviceIds === null ? null : new Set(request.userDeviceIds);
     const hops = trace.hops.map(hop => {
       const detail = details.get(hop.portId) ?? null;
-      const hidden = detail?.deviceId && allowed && !allowed.has(detail.deviceId);
+      const hidden = detail && ((detail.deviceId && allowed && !allowed.has(detail.deviceId)) || detail.rackHidden);
       return { ...hop, port: hidden ? null : detail, restricted: Boolean(hidden) };
     });
     return { complete: trace.complete, endPortId: trace.endPortId, hops };

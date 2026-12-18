@@ -6,7 +6,7 @@ import { users, userInvitations, systemSettings, type Database } from "@netpulse
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { requireRole } from "../middleware/auth.js";
-import { HttpError } from "../services/access.js";
+import { assertRestrictedScopeNotEmpty, HttpError } from "../services/access.js";
 import { logAudit } from "./audit-logs.js";
 
 const setupSchema = z.object({
@@ -98,6 +98,7 @@ export async function setupRoutes(app: FastifyInstance) {
     preHandler: [requireRole("super_admin", "admin")],
   }, async (request, reply) => {
     const body = inviteSchema.parse(request.body);
+    assertRestrictedScopeNotEmpty(body.scope, body.allowedDeviceIds, body.allowedGroupIds);
     const inviteToken = crypto.randomBytes(32).toString("hex");
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
@@ -167,6 +168,11 @@ export async function setupRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     const body = z.object({ role: z.enum(["super_admin", "admin", "operator", "viewer"]).optional(), enabled: z.boolean().optional(), scope: z.enum(["all", "restricted"]).optional(), allowedDeviceIds: z.array(z.string().uuid()).optional(), allowedGroupIds: z.array(z.string().uuid()).optional() }).parse(request.body);
     if (id === request.userId && (body.enabled === false || (body.role && body.role !== "super_admin") || body.scope === "restricted")) throw new HttpError(400, "Keep your administrator access; use another administrator to change this account");
+    if (body.scope !== undefined || body.allowedDeviceIds !== undefined || body.allowedGroupIds !== undefined) {
+      const [current] = await app.db.select({ scope: users.scope, allowedDeviceIds: users.allowedDeviceIds, allowedGroupIds: users.allowedGroupIds }).from(users).where(eq(users.id, id));
+      if (!current) throw new HttpError(404, "User not found");
+      assertRestrictedScopeNotEmpty(body.scope ?? current.scope, body.allowedDeviceIds ?? current.allowedDeviceIds, body.allowedGroupIds ?? current.allowedGroupIds);
+    }
     const [updated] = await app.db.update(users).set({ ...body, authVersion: sql`${users.authVersion} + 1`, updatedAt: new Date() }).where(eq(users.id, id)).returning({ id: users.id });
     if (!updated) throw new HttpError(404, "User not found");
     return updated;

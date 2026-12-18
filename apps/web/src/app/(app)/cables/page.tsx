@@ -86,6 +86,10 @@ export default function CablesPage() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
   const [errors, setErrors] = useState<{ a?: string; b?: string }>({});
+  const showRun = (id: string | null) => {
+    setFocusRunId(id);
+    setResult(current => (current && id !== null && id !== current.runId ? null : current));
+  };
   const bump = () => setRevision(value => value + 1);
 
   const generate = async () => {
@@ -124,7 +128,7 @@ export default function CablesPage() {
     <Tabs activeTabId={activeTab} onChange={({ detail }) => setActiveTab(detail.activeTabId)} tabs={[
       { id: "connections", label: t("Connections"), content: <CableTable key={`c-${revision}`} status="confirmed" manage={manage} onChanged={bump} /> },
       { id: "suggestions", label: t("Suggestions"), content: <CableTable key={`s-${revision}`} status="suggested" manage={manage} onChanged={bump} /> },
-      { id: "verification", label: t("Verification"), content: <SuggestionVerification key={`v-${verificationKey}`} manage={manage} selectedId={focusRunId} onSelectedChange={setFocusRunId} onChanged={bump} /> },
+      { id: "verification", label: t("Verification"), content: <SuggestionVerification key={`v-${verificationKey}`} manage={manage} selectedId={focusRunId} onSelectedChange={showRun} onChanged={bump} /> },
     ]} />
     <Modal visible={adding} onDismiss={() => setAdding(false)} header={t("Add cable")} footer={<SpaceBetween direction="horizontal" size="xs"><Button variant="link" disabled={busy} onClick={() => setAdding(false)}>{t("common.cancel")}</Button><Button variant="primary" loading={busy} onClick={create}>{t("Add cable")}</Button></SpaceBetween>}>
       <SpaceBetween size="m">

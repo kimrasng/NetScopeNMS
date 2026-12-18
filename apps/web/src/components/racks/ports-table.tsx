@@ -128,7 +128,7 @@ export function PortsTable({ deviceId, rackUnitId, canEdit, actions, onChanged }
         {connecting && <SpaceBetween size="m">
           {formError && <Alert type="error">{formError}</Alert>}
           <Box><Box variant="awsui-key-label">{t("This port")}</Box>{connecting.name}</Box>
-          <PortPicker value={peerPortId} onChange={id => { setPeerError(""); setPeerPortId(id); }} excludePortId={connecting.id} errorText={peerError} label={t("Other end")} />
+          <PortPicker value={peerPortId} onChange={id => { setPeerError(""); setPeerPortId(id); }} excludePortId={connecting.id} excludeDeviceId={connecting.deviceId ?? deviceId} errorText={peerError} label={t("Other end")} />
           <FormField label={t("Cable type")} constraintText={t("Optional")}><Input value={cableType} placeholder="Cat6, OM4, DAC…" onChange={({ detail }) => setCableType(detail.value)} /></FormField>
           <FormField label={t("Color")} constraintText={t("Optional")}><Input value={color} onChange={({ detail }) => setColor(detail.value)} /></FormField>
           <FormField label={t("Label ID")} constraintText={t("Optional")}><Input value={labelId} onChange={({ detail }) => setLabelId(detail.value)} /></FormField>

@@ -1,5 +1,6 @@
 "use client";
 
+import { translateApiMessage } from "@/lib/api-error-message";
 import { useEffect, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Button from "@cloudscape-design/components/button";
@@ -81,7 +82,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
       if (!(event instanceof CustomEvent)) return;
       const detail: unknown = event.detail;
       if (!detail || typeof detail !== "object" || !("message" in detail)) return;
-      addNotification({ type: "error", content: String(detail.message), action: <Button onClick={() => window.dispatchEvent(new Event("focus"))}>{t("Retry")}</Button> });
+      addNotification({ type: "error", content: translateApiMessage(String(detail.message), t), action: <Button onClick={() => window.dispatchEvent(new Event("focus"))}>{t("Retry")}</Button> });
     };
     window.addEventListener("netpulse:api-error", onError);
     return () => window.removeEventListener("netpulse:api-error", onError);

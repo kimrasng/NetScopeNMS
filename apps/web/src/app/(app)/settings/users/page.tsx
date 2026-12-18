@@ -24,6 +24,7 @@ import { useAuth } from "@/lib/auth";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useI18n } from "@/lib/i18n";
 import { apiPost, apiDelete, apiPut } from "@/lib/api";
+import { translateApiMessage } from "@/lib/api-error-message";
 import { ResourceScopeFields } from "@/components/common/resource-scope-fields";
 import Toggle from "@cloudscape-design/components/toggle";
 import type { User, Invitation } from "@/lib/types";
@@ -40,6 +41,8 @@ const SCOPE_OPTIONS = [
   { label: "All", value: "all" },
   { label: "Restricted", value: "restricted" },
 ];
+
+const EMPTY_SCOPE_MESSAGE = "Restricted access needs at least one device or group";
 
 // ─── Invitations Tab ──────────────────────────────────
 
@@ -154,6 +157,7 @@ export default function UsersPage() {
   const handleInvite = useCallback(async () => {
     setFormError("");
     if (inviteEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail)) { setFormError(t("Enter a valid email address.")); return; }
+    if (inviteScope.value === "restricted" && allowedDevices.length === 0 && allowedGroups.length === 0) { setFormError(t(EMPTY_SCOPE_MESSAGE)); return; }
     setInviteLoading(true);
     try {
       const result = await apiPost<{ invitation: Invitation; inviteUrl: string }>("/api/setup/invite", {
@@ -167,7 +171,7 @@ export default function UsersPage() {
       setInviteUrl(url);
       addNotification({ type: "success", content: t("users.invited") });
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : t("Failed to create invitation."));
+      setFormError(err instanceof Error ? translateApiMessage(err.message, t) : t("Failed to create invitation."));
     } finally {
       setInviteLoading(false);
     }
@@ -387,9 +391,11 @@ export default function UsersPage() {
       </Modal>
       <Modal visible={!!editing} onDismiss={() => setEditing(null)} header={t("Edit user access")} footer={<Button variant="primary" loading={editLoading} onClick={async () => {
         if (!editing) return;
+        if (editing.scope === "restricted" && !editing.allowedDeviceIds?.length && !editing.allowedGroupIds?.length) { setFormError(t(EMPTY_SCOPE_MESSAGE)); return; }
+        setFormError("");
         setEditLoading(true);
         try { await apiPut(`/api/setup/users/${editing.id}`, { role: editing.role, enabled: editing.enabled, scope: editing.scope, allowedDeviceIds: editing.allowedDeviceIds ?? [], allowedGroupIds: editing.allowedGroupIds ?? [] }); setEditing(null); await refetch(); addNotification({ type: "success", content: t("User access updated. Existing sessions were revoked.") }); }
-        catch (error) { setFormError(error instanceof Error ? error.message : t("Update failed")); }
+        catch (error) { setFormError(error instanceof Error ? translateApiMessage(error.message, t) : t("Update failed")); }
         finally { setEditLoading(false); }
       }}>{t("Save access")}</Button>}>
         {editing && <SpaceBetween size="m">{formError && <Alert type="error">{formError}</Alert>}
