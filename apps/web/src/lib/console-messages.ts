@@ -1,6 +1,7 @@
 import { suggestionVerificationKo } from "./messages/suggestion-verification";
 import { topologyPhysicalKo } from "./messages/topology-physical";
 import { rackImportKo } from "./messages/rack-import";
+import { cablingUxKo } from "./messages/cabling-ux";
 // Literal English keys are used for new console copy; existing dotted keys remain supported.
 export const consoleKo: Record<string, string> = {
   "No connections are available within your device scope.": "접근 가능한 장비 범위에 연결 정보가 없습니다.",
@@ -249,3 +250,4 @@ Object.assign(consoleKo, {
 });
 
 Object.assign(consoleKo, suggestionVerificationKo);
+Object.assign(consoleKo, cablingUxKo);

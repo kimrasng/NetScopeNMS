@@ -2,6 +2,7 @@ export type Translate = (key: string) => string;
 
 export const API_EXACT_MESSAGES = [
   "Full scope required",
+  "Restricted access needs at least one device or group",
   "Rack not found",
   "Rack unit not found",
   "Port not found",
