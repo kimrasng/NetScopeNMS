@@ -8,6 +8,14 @@ import { pagination, dateRange } from "./validation.js";
 import { responseContracts, bodySchema } from "./contracts.js";
 import { logAudit } from "../routes/audit-logs.js";
 
+// POST endpoints that only preview, query or probe and never change stored data.
+export const NON_MUTATING_POSTS = new Set([
+  "/api/rack-import/preview",
+  "/api/ai/query",
+  "/api/ai/chat",
+  "/api/ai/providers/:id/test",
+]);
+
 export function registerRequestPolicy(app: FastifyInstance) {
   app.addHook("onRoute", options => {
     const schema = responseContracts.get(`${options.method} ${options.url.replace(/\/$/, "")}`);
@@ -78,7 +86,7 @@ export function registerRequestPolicy(app: FastifyInstance) {
       /\/api\/(setup|alert-rules|notification|ai\/providers|discovery|maintenance-windows)/.test(path)) throw new HttpError(403, "Global administration requires full scope");
   });
   app.addHook("onSend", async (request, reply, payload) => {
-    if (reply.statusCode < 400 && ["POST", "PUT", "PATCH", "DELETE"].includes(request.method) && !request.auditLogged && request.routeOptions.url?.startsWith("/api/")) {
+    if (reply.statusCode < 400 && ["POST", "PUT", "PATCH", "DELETE"].includes(request.method) && !request.auditLogged && request.routeOptions.url?.startsWith("/api/") && !NON_MUTATING_POSTS.has(request.routeOptions.url)) {
       await logAudit(app.db, { userId: request.userId, action: `${request.method.toLowerCase()}:${request.routeOptions.url}`, resource: request.routeOptions.url.startsWith("/api/ai/providers") ? "ai-provider" : ({ "api-keys": "api-key", dashboards: "dashboard", topology: "topology", setup: "user" }[request.routeOptions.url.split("/")[2]] ?? request.routeOptions.url.split("/")[2] ?? "api"), resourceId: (request.params as Record<string, string> | undefined)?.id, ipAddress: request.ip }, request);
     }
     if (typeof payload !== "string" || !String(reply.getHeader("content-type")).includes("application/json")) return payload;
