@@ -14,6 +14,7 @@ import { useApi } from "@/hooks/use-api";
 import { useNotifications } from "@/hooks/use-notifications";
 import { useTablePreferences } from "@/hooks/use-table-preferences";
 import { useI18n } from "@/lib/i18n";
+import { auditActionLabel, auditResourceLabel } from "@/lib/audit-log";
 import { apiGet, ApiError } from "@/lib/api";
 import type { AuditLog, PaginatedResponse } from "@/lib/types";
 
@@ -92,8 +93,8 @@ export default function AuditLogsPage() {
   }, [actionFilter, resourceFilter, dateRange, userIdFilter]);
 
   const tablePreferences = useTablePreferences([{ id: "action", label: "auditLog.action" }, { id: "resource", label: "auditLog.resource" }, { id: "resourceId", label: "auditLog.resourceId", visible: false }, { id: "userId", label: "common.user" }, { id: "ipAddress", label: "auditLog.ipAddress" }, { id: "createdAt", label: "common.createdAt" }]);
-  const actionOptions = [{ value: "", label: t("All Actions") }, ...(options?.actions ?? []).map(value => ({ value, label: value }))];
-  const resourceOptions = [{ value: "", label: t("All Resources") }, ...(options?.resources ?? []).map(value => ({ value, label: t(value) }))];
+  const actionOptions = [{ value: "", label: t("All Actions") }, ...(options?.actions ?? []).map(value => ({ value, label: auditActionLabel(value, t), description: auditActionLabel(value, t) === value ? undefined : value }))];
+  const resourceOptions = [{ value: "", label: t("All Resources") }, ...(options?.resources ?? []).map(value => ({ value, label: auditResourceLabel(value, t), description: auditResourceLabel(value, t) === value ? undefined : value }))];
   const userOptions = [{ value: "", label: t("All users") }, ...(options?.users ?? []).map(user => ({ value: user.id, label: user.name, description: user.email }))];
 
   return (
@@ -172,13 +173,13 @@ export default function AuditLogsPage() {
           {
             id: "action",
             header: t("auditLog.action"),
-            cell: (item) => item.action,
-            width: 120,
+            cell: (item) => auditActionLabel(item.action, t),
+            width: 240,
           },
           {
             id: "resource",
             header: t("auditLog.resource"),
-            cell: (item) => t(item.resource),
+            cell: (item) => auditResourceLabel(item.resource, t),
             width: 160,
           },
           {

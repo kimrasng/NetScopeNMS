@@ -88,6 +88,7 @@ export async function setupRoutes(app: FastifyInstance) {
       return created;
     });
 
+    request.userId = user.id;
     const token = app.jwt.sign({ id: user.id, role: user.role, authVersion: 0 });
     return reply.code(201).send({ user, token });
   });

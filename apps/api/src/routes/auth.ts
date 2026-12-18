@@ -29,6 +29,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!valid) {
       return reply.code(401).send({ error: "Invalid credentials" });
     }
+    request.userId = user.id;
     await app.db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
     const token = app.jwt.sign({ id: user.id, role: user.role, authVersion: user.authVersion });
     return {
