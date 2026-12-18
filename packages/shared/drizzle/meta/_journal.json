@@ -57,6 +57,13 @@
       "when": 1797353707953,
       "tag": "0007_lldp_port_capture",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797523555596,
+      "tag": "0008_rack_cable_integrity",
+      "breakpoints": true
     }
   ]
 }

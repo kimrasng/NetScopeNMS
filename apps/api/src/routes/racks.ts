@@ -5,13 +5,17 @@ import { racks, rackUnits, devices, devicePorts } from "@netpulse/shared";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { assertDeviceAccess, HttpError } from "../services/access.js";
 import { bodySchema } from "../services/contracts.js";
-import { findUnitConflict, fitsInRack, generatePatchPanelPorts, type RackFace } from "../services/racks.js";
+import { DUPLICATE_RACK_MESSAGE, findUnitConflict, fitsInRack, occupiedMessage, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace } from "../services/racks.js";
 import { logAudit } from "./audit-logs.js";
 
-const rackSchema = z.object({
-  name: z.string().min(1).max(255),
-  site: z.string().max(255).nullable().optional(),
-  room: z.string().max(255).nullable().optional(),
+const optionalText = z.string().max(255).nullable().optional().transform(value => {
+  if (value === undefined) return undefined;
+  return value?.trim() || null;
+});
+export const rackSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  site: optionalText,
+  room: optionalText,
   totalUnits: z.number().int().min(1).max(100).default(42),
   descendingUnits: z.boolean().default(false),
   notes: z.string().max(2000).nullable().optional(),
@@ -46,6 +50,11 @@ function requireFullScope(request: FastifyRequest) {
   if (request.userScope !== "all") throw new HttpError(403, "Full scope required");
 }
 
+function rethrowDuplicateRack(error: unknown): never {
+  if (isUniqueViolation(error, RACK_NAME_UNIQUE_CONSTRAINT)) throw new HttpError(409, DUPLICATE_RACK_MESSAGE);
+  throw error;
+}
+
 async function lockRack(tx: Tx, rackId: string) {
   const [rack] = await tx.select().from(racks).where(eq(racks.id, rackId)).for("update");
   if (!rack) throw new HttpError(404, "Rack not found");
@@ -56,7 +65,7 @@ async function assertPlacement(tx: Tx, rack: typeof racks.$inferSelect, span: { 
   if (!fitsInRack(span, rack.totalUnits)) throw new HttpError(400, `Placement exceeds the rack height of ${rack.totalUnits}U`);
   const existing = await tx.select({ id: rackUnits.id, startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face, label: rackUnits.label }).from(rackUnits).where(eq(rackUnits.rackId, rack.id));
   const conflict = findUnitConflict(existing.map(unit => ({ ...unit, face: unit.face as RackFace })), span);
-  if (conflict) throw new HttpError(409, `Units ${conflict.startUnit}-${conflict.startUnit + conflict.heightUnits - 1} are already occupied`);
+  if (conflict) throw new HttpError(409, occupiedMessage(conflict));
 }
 
 export async function rackRoutes(app: FastifyInstance) {
@@ -106,7 +115,7 @@ export async function rackRoutes(app: FastifyInstance) {
   app.post("/", { schema: bodySchema(rackSchema), preHandler: [requireRole("super_admin", "admin", "operator")] }, async (request, reply) => {
     requireFullScope(request);
     const body = rackSchema.parse(request.body);
-    const [rack] = await app.db.insert(racks).values(body).returning();
+    const [rack] = await app.db.insert(racks).values(body).returning().catch(rethrowDuplicateRack);
     await logAudit(app.db, { userId: request.userId, action: "rack.create", resource: "rack", resourceId: rack.id, details: body, ipAddress: request.ip }, request);
     return reply.code(201).send(rack);
   });
@@ -121,7 +130,7 @@ export async function rackRoutes(app: FastifyInstance) {
         const [top] = await tx.select({ top: sql<number>`coalesce(max(${rackUnits.startUnit} + ${rackUnits.heightUnits} - 1), 0)`.mapWith(Number) }).from(rackUnits).where(eq(rackUnits.rackId, id));
         if (top.top > body.totalUnits) throw new HttpError(409, `Cannot shrink below ${top.top}U while units are placed there`);
       }
-      const [updated] = await tx.update(racks).set({ ...body, updatedAt: new Date() }).where(eq(racks.id, id)).returning();
+      const [updated] = await tx.update(racks).set({ ...body, updatedAt: new Date() }).where(eq(racks.id, id)).returning().catch(rethrowDuplicateRack);
       return updated;
     });
     await logAudit(app.db, { userId: request.userId, action: "rack.update", resource: "rack", resourceId: id, details: body, ipAddress: request.ip }, request);

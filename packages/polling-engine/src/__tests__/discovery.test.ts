@@ -40,10 +40,14 @@ vi.mock("ioredis", () => ({
   })),
 }));
 
+const mockInterfacesTable = { deviceId: "device_id", ifIndex: "if_index", name: "name" };
 const mockSelectLimit = vi.fn();
 const mockInsertValues = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: "new-neighbor" }]), onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) }));
 const mockSelectWhere = vi.fn(() => ({ limit: mockSelectLimit }));
-const mockSelectFrom = vi.fn(() => ({ where: mockSelectWhere }));
+const mockInterfacesWhere = vi.fn();
+const mockSelectFrom = vi.fn((table?: unknown) => (
+  table === mockInterfacesTable ? { where: mockInterfacesWhere } : { where: mockSelectWhere }
+));
 const mockSelect = vi.fn(() => ({ from: mockSelectFrom }));
 const mockInsert = vi.fn(() => ({ values: mockInsertValues }));
 
@@ -55,6 +59,7 @@ vi.mock("@netpulse/shared", () => ({
     },
   })),
   devices: { id: "id", ip: "ip", pollingEnabled: "polling_enabled" },
+  interfaces: mockInterfacesTable,
   topologyEdges: { sourceDeviceId: "source", targetDeviceId: "target", sourcePort: "port" },
 }));
 
@@ -100,6 +105,7 @@ describe("DiscoveryEngine", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mockSelectLimit.mockResolvedValue([]);
+    mockInterfacesWhere.mockResolvedValue([]);
     mockSnmpWalk.mockResolvedValue([]);
     const mod = await import("../discovery.js");
     DiscoveryEngine = mod.DiscoveryEngine;
@@ -196,6 +202,81 @@ describe("DiscoveryEngine", () => {
 
       expect(result.errors).toHaveLength(0);
       expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ targetDeviceId: "new-neighbor", localPort: null }));
+    });
+
+    describe("local port inference", () => {
+      const oneNeighborWalk = (opts: { locTable: boolean; neighbors?: number }) =>
+        (_ip: string, _community: string, oid: string) => {
+          if (oid === LLDP_OID.remManAddr) {
+            const count = opts.neighbors ?? 1;
+            return Promise.resolve(Array.from({ length: count }, (_, i) => ({
+              oid: `${LLDP_OID.remManAddr}.0.${i + 2}.1.1.4.192.168.1.${10 + i}`, value: 1,
+            })));
+          }
+          if (oid === LLDP_OID.locPortId) {
+            return opts.locTable
+              ? Promise.resolve([{ oid: `${LLDP_OID.locPortId}.2`, value: "Gi1/0/9" }])
+              : Promise.reject(new Error("noSuchObject"));
+          }
+          if (oid === LLDP_OID.locPortDesc) return opts.locTable ? Promise.resolve([]) : Promise.reject(new Error("noSuchObject"));
+          return Promise.resolve([]);
+        };
+
+      it("infers the local port from ifIndex when the local table is missing", async () => {
+        mockSnmpWalk.mockImplementation(oneNeighborWalk({ locTable: false }));
+        mockInterfacesWhere.mockResolvedValue([{ ifIndex: 2, name: "Gi1/0/2" }]);
+
+        const engine = createStartedEngine();
+        const result = await engine.discoverFromDevice(testDevice);
+
+        expect(result.errors).toHaveLength(0);
+        expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ targetDeviceId: "new-neighbor", localPort: "Gi1/0/2", localPortInferred: true }));
+        expect(result.neighborsFound[0].localPort).toBe("Gi1/0/2");
+        expect(result.neighborsFound[0].localPortInferred).toBe(true);
+      });
+
+      it("marks real LLDP local ports as not inferred and skips the interfaces query", async () => {
+        mockSnmpWalk.mockImplementation(oneNeighborWalk({ locTable: true }));
+        mockInterfacesWhere.mockResolvedValue([{ ifIndex: 2, name: "Gi1/0/2" }]);
+
+        const engine = createStartedEngine();
+        await engine.discoverFromDevice(testDevice);
+
+        expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ localPort: "Gi1/0/9", localPortInferred: false }));
+        expect(mockInterfacesWhere).not.toHaveBeenCalled();
+      });
+
+      it("leaves localPort null when no interface matches", async () => {
+        mockSnmpWalk.mockImplementation(oneNeighborWalk({ locTable: false }));
+
+        const engine = createStartedEngine();
+        const result = await engine.discoverFromDevice(testDevice);
+
+        expect(result.errors).toHaveLength(0);
+        expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ targetDeviceId: "new-neighbor", localPort: null, localPortInferred: false }));
+      });
+
+      it("swallows interface lookup failures", async () => {
+        mockSnmpWalk.mockImplementation(oneNeighborWalk({ locTable: false }));
+        mockInterfacesWhere.mockRejectedValue(new Error("db down"));
+
+        const engine = createStartedEngine();
+        const result = await engine.discoverFromDevice(testDevice);
+
+        expect(result.errors).toHaveLength(0);
+        expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ localPort: null, localPortInferred: false }));
+      });
+
+      it("queries interfaces at most once per discovery call", async () => {
+        mockSnmpWalk.mockImplementation(oneNeighborWalk({ locTable: false, neighbors: 3 }));
+        mockInterfacesWhere.mockResolvedValue([{ ifIndex: 2, name: "Gi1/0/2" }, { ifIndex: 3, name: "Gi1/0/3" }, { ifIndex: 4, name: "Gi1/0/4" }]);
+
+        const engine = createStartedEngine();
+        const result = await engine.discoverFromDevice(testDevice);
+
+        expect(result.neighborsFound).toHaveLength(3);
+        expect(mockInterfacesWhere).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("skips neighbors with same IP as source device", async () => {

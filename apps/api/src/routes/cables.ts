@@ -1,9 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { cables, devicePorts, devices, interfaces, racks, rackUnits } from "@netpulse/shared";
+import { cables, cableSuggestionRuns, devicePorts, devices, interfaces, racks, rackUnits } from "@netpulse/shared";
 import { generateCableSuggestions } from "../services/cable-suggestions.js";
+import { summarizeRun } from "../services/cable-suggestion-runs.js";
+import { config } from "../config.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { assertDeviceAccess, deviceScope, HttpError } from "../services/access.js";
 import { bodySchema } from "../services/contracts.js";
@@ -244,7 +246,7 @@ export async function cableRoutes(app: FastifyInstance) {
       if (current.status !== "suggested") throw new HttpError(409, "Cable is not a suggestion");
       const ports = await tx.select().from(devicePorts).where(inArray(devicePorts.id, [current.portAId, current.portBId]));
       for (const port of ports) await assertPortAccess(request, port);
-      if (current.source === "lldp") await tx.update(cables).set({ status: "rejected", updatedAt: new Date() }).where(eq(cables.id, id));
+      if (current.source === "lldp" || current.source === "lldp_inferred") await tx.update(cables).set({ status: "rejected", updatedAt: new Date() }).where(eq(cables.id, id));
       else await tx.delete(cables).where(eq(cables.id, id));
     });
     await logAudit(app.db, { userId: request.userId, action: "cable.reject", resource: "cable", resourceId: id, ipAddress: request.ip }, request);
@@ -254,9 +256,33 @@ export async function cableRoutes(app: FastifyInstance) {
   // ─── LLDP suggestions ───────────────────────────────
   app.post("/suggestions/generate", { preHandler: [requireRole("super_admin", "admin", "operator")] }, async (request, reply) => {
     requireFullScope(request);
-    const result = await generateCableSuggestions(app.db);
-    await logAudit(app.db, { userId: request.userId, action: "cable.suggest", resource: "cable", details: { edges: result.edges, created: result.created, conflicts: result.conflicts.length, unmatched: result.unmatched.length }, ipAddress: request.ip }, request);
+    const result = await generateCableSuggestions(app.db, { trigger: "manual", userId: request.userId, maxAgeDays: config.cableSuggestionMaxAgeDays });
+    await logAudit(app.db, { userId: request.userId, action: "cable.suggest", resource: "cable", details: { runId: result.runId, edges: result.edges, created: result.created, removed: result.removed, conflicts: result.conflicts.length, unmatched: result.unmatched.length }, ipAddress: request.ip }, request);
     return reply.code(201).send(result);
+  });
+
+  app.get("/suggestion-runs", { preHandler: [authenticate] }, async request => {
+    const { page, limit, offset } = pagination(request.query);
+    const [rows, [count]] = await Promise.all([
+      app.db.select().from(cableSuggestionRuns).orderBy(desc(cableSuggestionRuns.createdAt)).limit(limit).offset(offset),
+      app.db.select({ total: sql<number>`count(*)` }).from(cableSuggestionRuns),
+    ]);
+    return pageResult(rows.map(row => summarizeRun(row, request.userDeviceIds ?? null, request.userRole).summary), page, limit, Number(count.total));
+  });
+
+  app.get("/suggestion-runs/latest", { preHandler: [authenticate] }, async request => {
+    const [row] = await app.db.select().from(cableSuggestionRuns).orderBy(desc(cableSuggestionRuns.createdAt)).limit(1);
+    if (!row) return { data: null };
+    const { summary, conflicts, unmatched } = summarizeRun(row, request.userDeviceIds ?? null, request.userRole);
+    return { data: { ...summary, conflicts, unmatched } };
+  });
+
+  app.get("/suggestion-runs/:id", { preHandler: [authenticate] }, async request => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const [row] = await app.db.select().from(cableSuggestionRuns).where(eq(cableSuggestionRuns.id, id));
+    if (!row) throw new HttpError(404, "Run not found");
+    const { summary, conflicts, unmatched } = summarizeRun(row, request.userDeviceIds ?? null, request.userRole);
+    return { ...summary, conflicts, unmatched };
   });
 
   // ─── Path trace ─────────────────────────────────────

@@ -1,4 +1,4 @@
-import { findUnitConflict, fitsInRack, type RackFace, type UnitSpan } from "./racks.js";
+import { findUnitConflict, fitsInRack, occupiedMessage, type RackFace, type UnitSpan } from "./racks.js";
 
 export type ImportKind = "placements" | "cables";
 export type RowStatus = "create" | "skip" | "error";
@@ -299,7 +299,7 @@ export function planPlacements(rows: CsvRow[], snapshot: PlacementSnapshot): Pla
     const conflict = findUnitConflict(state.spans, span);
     if (conflict) {
       const by = conflict.id?.startsWith("line:") ? ` by line ${conflict.id.slice(5)}` : "";
-      fail(`Units ${conflict.startUnit}-${conflict.startUnit + conflict.heightUnits - 1} are already occupied${by}`);
+      fail(occupiedMessage(conflict, by));
       continue;
     }
 

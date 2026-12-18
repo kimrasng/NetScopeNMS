@@ -44,6 +44,7 @@ NetPulse는 ICMP와 SNMP로 장비를 모니터링하며 실제 서비스의 네
 | **지속적인 모니터링** | 장비별 폴링 일정, 연결 상태, 지연 시간, CPU, 메모리, 인터페이스 처리량과 지표 이력. |
 | **장애 대응** | 장비·그룹별 규칙, 반복 변동 억제, 복구, 장애 확인, 에스컬레이션 채널과 런북 링크. |
 | **네트워크 구조 파악** | LLDP/ARP 탐색, 편집 가능한 토폴로지 그래프와 장비 위치 지도. |
+| **랙·케이블링** | 랙 입면도, 패치 패널·PDU, 장비 포트, 케이블, 케이블 경로 추적, LLDP 기반 케이블 추천과 CSV 가져오기. |
 | **AI 지원** | OpenAI, Gemini, Claude 또는 사용자 지정 공급자를 이용한 RCA, 채팅, 읽기 전용 데이터 질의와 서술형 보고서. |
 | **알림** | SMTP, Telegram, Discord, Slack, Twilio SMS, PagerDuty, 웹훅, 앱 내 채널과 전송 이력. |
 | **운영 콘솔** | Next.js와 AWS Cloudscape 기반 화면, 시스템·사용자 지정 대시보드, 접근 범위가 적용되는 보고서와 설정 비교. |
@@ -281,6 +282,61 @@ AI 공급자는 웹 UI에서 저장한 활성 설정 중에서 선택합니다. 
 - **알림 이력:** SMTP, Telegram, Discord, Slack, Twilio SMS, PagerDuty, 웹훅과 앱 내 채널의 상태·오류. Telegram 링크는 장애 화면을 열며, 장애 확인은 NetPulse에서 수행합니다.
 - **관리:** 7일 유효 JWT, 만료·폐기 가능한 API 키, 이메일에 연결된 초대, 역할·범위 제어와 인증 정보를 가린 변경 감사 로그.
 
+### 랙과 케이블링
+
+- **랙·케이블링:** 랙 입면도(전면/후면, U 위치), 패시브 장비(패치 패널, PDU, 블랭킹 패널), 장비 포트와 케이블(패치 패널을 거치는 경로 포함), 임의 포트에서 시작하는 케이블 경로 추적.
+- **케이블 추천:** LLDP 이웃 정보로 케이블 추천을 만듭니다. 수동으로 생성하거나 탐색 후 자동으로 생성할 수 있으며(`CABLE_SUGGESTIONS_AUTO`), 운영자가 추천마다 승인하거나 거부합니다. 장비가 LLDP 로컬 포트 테이블을 제공하지 않으면 **LLDP (inferred)** 로 표시된 추천이 만들어집니다. 장비가 LLDP 로컬 포트 테이블을 구현하지 않으면 NetPulse는 LLDP 로컬 포트 번호를 인터페이스 `ifIndex`로 간주하고 폴링한 인터페이스 이름을 사용합니다. 많은 벤더에서 맞지만 전부는 아니므로, **LLDP (inferred)** 로 표시된 추천은 승인 전에 반드시 확인하세요. 인터페이스 이름을 찾지 못하면 해당 링크는 "로컬 포트 알 수 없음(local port unknown)"으로 보고됩니다.
+- **추천 정리:** 탐색이 비활성화되었거나 `CABLE_SUGGESTION_MAX_AGE_DAYS`보다 오래 장비를 폴링하지 못하면, 다음 생성 실행에서 최신 LLDP 데이터의 뒷받침이 없는 대기 중(아직 승인되지 않은) LLDP 추천을 모두 삭제합니다. 확정·거부된 케이블과 수동 케이블은 삭제하지 않습니다. `CABLE_SUGGESTION_MAX_AGE_DAYS` 값이 올바르지 않으면 7로 대체하고 시작 시 경고를 기록합니다.
+- **검증 탭:** 추천 실행 결과를 저장하며, LLDP와 확정 케이블 간의 충돌과 등록되지 않은 포트를 보여줍니다. "확인한 LLDP 링크"는 최대 보관 기간 이내에 확인된 최신 LLDP 링크 수이며 로컬 포트를 알 수 없는 링크도 포함합니다. 매칭 실패 사유에는 "로컬 포트 알 수 없음(local port unknown)"이 있으며, 장비가 링크의 로컬 포트를 보고하지 않았다는 뜻이므로 인터페이스를 가져와도 해결되지 않습니다. 수동 실행 최신 100개와 자동 실행 최신 100개를 각각 보관하고 30일이 지난 실행은 삭제합니다. 직전 자동 실행과 동일한(생성·삭제 없음, 이슈 동일) 자동 실행은 저장하지 않습니다.
+- **범위 제한:** 장비 범위가 제한된 사용자는 자신의 범위에 있는 장비의 이슈만 봅니다. 반대쪽 끝이 범위 밖 장비인 충돌 케이블은 "Restricted"로 표시되며, 전체 집계(확인·생성·삭제된 링크 수)는 숨겨집니다.
+- **CSV 가져오기:** 배치와 케이블을 CSV로 가져오며, 저장 전에 미리보기로 검증합니다. [CSV 가져오기 형식](#csv-가져오기-형식)을 참고하세요.
+- **토폴로지와 AI:** 토폴로지 지도에 물리 케이블 계층이 있으며, AI 분석은 랙 위치와 케이블링을 함께 고려합니다.
+
+#### CSV 가져오기 형식
+
+가져오기는 두 단계로 진행합니다. `preview`는 저장하지 않고 모든 행을 검증하고, `commit`은 파일 전체를 전부 적용하거나 전혀 적용하지 않습니다. 파일당 최대 5,000행을 지원합니다. 헤더는 대소문자를 구분하지 않으며 `-`와 공백은 `_`로 처리합니다.
+
+**배치**(`rack,site,room,total_units,start_unit,height_units,face,kind,device,label,ports`): 필수 컬럼은 `rack`과 `start_unit`입니다.
+
+| 컬럼 | 의미 | 기본값 |
+|---|---|---|
+| `rack` | 랙 이름(필수). 랙은 site, room, 이름으로 식별하며 없으면 새로 만듭니다. | 없음 |
+| `site`, `room` | 랙 이름의 범위를 정하는 선택적 위치. 앞뒤 공백을 제거하며, 공백(빈 문자열 또는 공백 문자뿐인 값)은 `NULL`로 저장되고 모든 공백 값은 서로 같은 값으로 취급합니다. | 공백 |
+| `total_units` | 랙 높이(U, 1–100). 새 랙을 만들 때만 사용합니다. | `42` |
+| `start_unit` | 차지하는 첫 U, 1부터 시작(필수). | 없음 |
+| `height_units` | 차지하는 U 수(1–100). | `1` |
+| `face` | `front`, `rear`, `both`. | `front` |
+| `kind` | `device`, `patch_panel`, `pdu`, `blank`, `other`. | `device` |
+| `device` | 장비 이름 또는 IP 주소. `device` 행에서는 필수이고 다른 종류에서는 사용할 수 없습니다. | 없음 |
+| `label` | 자유 텍스트. 장비가 아닌 모든 행에서 필수입니다. | 빈 값 |
+| `ports` | 1–96, `patch_panel` 행에서만 사용합니다. 전면/후면이 짝을 이루는 포트(`1F`/`1R`, `2F`/`2R`, …)를 만듭니다. | 없음 |
+
+미리보기는 U 위치 겹침, 같은 장비의 중복 배치, 랙 높이 초과와 알 수 없는 장비를 보고합니다.
+
+```csv
+rack,site,room,total_units,start_unit,height_units,face,kind,device,label,ports
+A1,HQ,DC1,42,1,1,front,device,sw-core-1,,
+A1,HQ,DC1,,2,1,front,patch_panel,,PP1,24
+```
+
+**케이블**(`a_device,a_port,b_device,b_port,cable_type,color,label_id,length_m`): 앞의 네 컬럼이 필수입니다.
+
+| 컬럼 | 의미 |
+|---|---|
+| `a_device`, `b_device` | 장비 이름 또는 IP 주소. 패치 패널은 패널 레이블을 사용해 `panel:<label>`로 씁니다. |
+| `a_port`, `b_port` | 포트 이름(예: `Gi1/0/1`). 패치 패널 포트는 `1F`(전면), `1R`(후면) 형식입니다. |
+| `cable_type`, `color` | 선택, 최대 30자. |
+| `label_id` | 선택적 케이블 레이블, 최대 100자. |
+| `length_m` | 선택적 길이(미터), 0보다 크고 10000 이하. |
+
+아직 없는 장비 포트는 자동으로 생성합니다. 이미 있는 확정 케이블과 동일한 행은 건너뛰고, 대기 중인 추천과 일치하는 행은 해당 추천을 확정합니다. 다른 확정 케이블이나 같은 파일의 앞선 행이 이미 사용하는 포트는 오류입니다.
+
+```csv
+a_device,a_port,b_device,b_port,cable_type,color,label_id,length_m
+sw-core-1,Gi1/0/1,panel:PP1,1F,cat6,blue,C-0001,2
+sw-core-1,Gi1/0/2,sw-access-1,Gi1/0/48,fiber,,,
+```
+
 ## 빠른 시작
 
 ### 방법 A: Docker에서 애플리케이션 실행
@@ -318,6 +374,45 @@ yarn dev
 API, 마이그레이션·시드 도구와 웹 설정은 루트 `.env`의 기본값을 읽습니다. 외부에서 주입한 환경 변수와 애플리케이션별 재정의가 우선합니다. 루트 환경 파일이 바뀌면 Turbo 빌드 캐시를 무효화합니다. 샘플 시드는 반복 실행할 수 있고, 폴링을 비활성화한 TEST-NET 주소를 사용하며, 운영 환경에서는 실행을 거부합니다.
 
 `yarn db:migrate`는 저장소의 마이그레이션을 적용하고 지표 하이퍼테이블, 인덱스와 Timescale 정책을 초기화합니다. 업그레이드는 과거 지표를 보존하며 충돌하는 기존 인터페이스·장애 행은 `migration_archives`에 남깁니다. 실제 설치를 업그레이드하기 전에는 DB를 백업하세요.
+
+### 중복 랙 (Duplicate racks)
+
+마이그레이션 0008은 랙 이름을 site와 room 단위로 고유하게 만듭니다. 먼저 공백(빈 문자열 또는 공백 문자뿐인 값)인 site·room을 `NULL`로 정규화한 다음 중복을 검사하므로 `('A', NULL)`과 `('A', '')`는 중복으로 취급합니다. 이미 중복이 있으면 마이그레이션이 `Duplicate racks must be renamed or merged before upgrading: …` 메시지와 함께 중단되고 아무것도 변경하지 않습니다. 다음 쿼리로 중복을 확인하세요(마이그레이션처럼 공백을 제거해 비교합니다).
+
+```sql
+SELECT NULLIF(btrim(site), '') AS site, NULLIF(btrim(room), '') AS room, name, count(*)
+FROM racks
+GROUP BY 1, 2, name
+HAVING count(*) > 1;
+```
+
+각 그룹은 랙 하나의 이름을 바꾸어 해결합니다.
+
+```sql
+UPDATE racks SET name = 'A1-old' WHERE id = '…';
+```
+
+또는 다른 랙에 병합합니다. 데이터베이스는 U 위치가 겹치는 것을 막지 않으므로, 장비를 이동하면 아무 오류 없이 겹침이 생깁니다. 이 겹침은 나중에 UI에서 어느 한쪽 장비를 수정할 때 `409 Units … are already occupied` 오류로 드러납니다. 이동하기 전에 두 랙 사이의 겹침을 먼저 조회하세요(`both`는 전면·후면 모두와 겹치고, 같은 면끼리도 겹칩니다).
+
+```sql
+SELECT a.id AS keep_unit, b.id AS remove_unit, a.face AS keep_face, b.face AS remove_face,
+       a.start_unit AS keep_start, a.height_units AS keep_height,
+       b.start_unit AS remove_start, b.height_units AS remove_height
+FROM rack_units a
+JOIN rack_units b ON a.rack_id = '<keep>' AND b.rack_id = '<remove>'
+WHERE (a.face = b.face OR a.face = 'both' OR b.face = 'both')
+  AND a.start_unit <= b.start_unit + b.height_units - 1
+  AND b.start_unit <= a.start_unit + a.height_units - 1;
+```
+
+결과가 있으면 겹치는 장비의 위치를 옮기거나 크기를 조정한 뒤 병합하세요.
+
+```sql
+UPDATE rack_units SET rack_id = '<keep>' WHERE rack_id = '<remove>';
+DELETE FROM racks WHERE id = '<remove>';
+```
+
+정리한 뒤 `yarn db:migrate`를 다시 실행하세요.
 
 ### 설치 후 사용 순서
 
@@ -375,6 +470,7 @@ docker compose up -d api web
 | `DISCOVERY_ENABLED` | 주기적 탐색 활성화 | `true` |
 | `DISCOVERY_INTERVAL` | 탐색 주기, 초 단위 | `3600` |
 | `CABLE_SUGGESTIONS_AUTO` | 탐색 후 LLDP 케이블 추천 자동 생성 | `true` |
+| `CABLE_SUGGESTION_MAX_AGE_DAYS` | 이 일수 동안 확인되지 않은 LLDP 링크는 더 이상 추천의 근거가 되지 않으며, 해당 대기 추천은 다음 실행에서 삭제. 양의 정수여야 하며, 그렇지 않으면 7을 사용하고 시작 시 경고를 기록 | `7` |
 | `NODE_ENV` | 실행 모드 | `development` |
 
 **AI 공급자와 알림 채널은 웹 UI에서 설정합니다.** 기존 `ANTHROPIC_API_KEY`, `SMTP_*`, Telegram 등의 환경 변수만으로 사용 가능한 공급자·채널이 생성되지는 않습니다. Jira와 Kakao 어댑터는 제공하지 않습니다.
@@ -435,7 +531,10 @@ Yarn 1.22 워크스페이스가 애플리케이션과 공용 패키지를 연결
 | `/devices`, `/device-groups` | 장비, 인터페이스·이력 데이터와 그룹 |
 | `/incidents`, `/alert-rules`, `/maintenance-windows` | 장애 수명주기, RCA, 댓글, 알림·유지보수 설정 |
 | `/dashboard`, `/dashboards` | 시스템 집계와 사용자 지정 레이아웃·위젯 |
-| `/topology`, `/discovery` | 접근 범위가 적용된 그래프, 위치, 연결과 탐색 작업 |
+| `/topology`, `/discovery` | 접근 범위가 적용된 그래프, 위치, 연결과 탐색 작업. `GET /api/topology/graph`는 `placements`와 `physicalLinks`도 반환 |
+| `/racks` | 랙 CRUD, `GET /panels`, `GET /by-device/:deviceId`, `POST /:id/units`, `PUT\|DELETE /units/:unitId`, `POST /units/:unitId/patch-panel-ports` |
+| `/cables` | 케이블 목록(`status` 필터)과 CRUD, `POST /:id/approve\|reject`, `GET /trace/:portId`, 포트(`GET\|POST /ports`, `DELETE /ports/:id`, `POST /devices/:deviceId/ports/sync-interfaces`), 추천(`POST /suggestions/generate`, `GET /suggestion-runs`, `GET /suggestion-runs/latest`, `GET /suggestion-runs/:id`) |
+| `/rack-import` | 배치·케이블 CSV 가져오기용 `POST /preview`, `POST /commit` |
 | `/metrics` | 시계열, 이상 징후와 추세 예측 |
 | `/ai`, `/reports` | 공급자 관리, 질의·채팅·RCA와 보고서 생성 |
 | `/notifications` | 전송 설정, 테스트와 페이지 단위 이력 |

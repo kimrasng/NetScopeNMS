@@ -454,7 +454,7 @@ export interface Cable {
   portAId: string;
   portBId: string;
   status: CableStatus;
-  source: "manual" | "lldp";
+  source: "manual" | "lldp" | "lldp_inferred";
   cableType: string | null;
   lengthMeters: number | null;
   color: string | null;
@@ -492,9 +492,48 @@ export interface CableTrace {
   hops: CableTraceHop[];
 }
 
+export type SuggestionIssueReason = "port_in_use" | "port_not_found" | "same_port" | "inferred_port_unresolved" | "local_port_unknown";
+
+export interface SuggestionRunIssue {
+  edgeId: string;
+  reason: SuggestionIssueReason;
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  sourceDeviceName: string | null;
+  targetDeviceName: string | null;
+  localPort: string | null;
+  remotePort: string | null;
+  inferred: boolean;
+  portAId?: string;
+  portBId?: string;
+  conflictingCableId?: string;
+  conflictingPeer?: string | null;
+  conflictingPeerDeviceId?: string | null;
+  conflictingPeerRestricted?: boolean;
+}
+
+export interface SuggestionRun {
+  id: string;
+  trigger: "manual" | "auto";
+  userId: string | null;
+  edges: number | null;
+  created: number | null;
+  removed: number | null;
+  conflictCount: number;
+  unmatchedCount: number;
+  createdAt: string;
+}
+
+export interface SuggestionRunDetail extends SuggestionRun {
+  conflicts: SuggestionRunIssue[];
+  unmatched: SuggestionRunIssue[];
+}
+
 export interface SuggestionResult {
+  runId: string | null;
   edges: number;
   created: number;
-  conflicts: Array<{ edgeId: string; portAId: string; portBId: string; reason: string }>;
-  unmatched: Array<{ edgeId: string; reason: string }>;
+  removed: number;
+  conflicts: SuggestionRunIssue[];
+  unmatched: SuggestionRunIssue[];
 }

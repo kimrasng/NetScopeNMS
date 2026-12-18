@@ -1,6 +1,6 @@
 import { Worker, Queue, Job } from "bullmq";
 import IORedis from "ioredis";
-import { createDb, devices, topologyEdges, snmpV3Schema, type SnmpV3Config } from "@netpulse/shared";
+import { createDb, devices, interfaces, topologyEdges, snmpV3Schema, type SnmpV3Config } from "@netpulse/shared";
 import { isIP } from "node:net";
 import { eq } from "drizzle-orm";
 import { snmpWalk, snmpWalkWithSession, createSnmpV3Session } from "./index.js";
@@ -44,6 +44,7 @@ export interface DiscoveredNeighbor {
   macAddress?: string;
   sourcePort?: string;
   localPort?: string;
+  localPortInferred?: boolean;
   remotePort?: string;
   discoveryMethod: "lldp" | "arp";
   isNew: boolean;
@@ -51,6 +52,7 @@ export interface DiscoveredNeighbor {
 
 interface LldpLink {
   localPort?: string;
+  localPortNum?: number;
   remotePort?: string;
 }
 
@@ -177,6 +179,27 @@ export class DiscoveryEngine {
     const neighborMap = new Map<string, DiscoveredNeighbor>();
     const lldpLinks = new Map<string, LldpLink[]>();
 
+    let ifNamesPromise: Promise<Map<number, string>> | null = null;
+    const lookupIfName = async (ifIndex: number): Promise<string | undefined> => {
+      ifNamesPromise ??= (async () => {
+        const names = new Map<number, string>();
+        try {
+          const rows = await this.db!
+            .select({ ifIndex: interfaces.ifIndex, name: interfaces.name })
+            .from(interfaces)
+            .where(eq(interfaces.deviceId, device.id));
+          for (const row of rows) {
+            const name = row.name?.trim();
+            if (name) names.set(row.ifIndex, name);
+          }
+        } catch {
+          // optional fallback; discovery continues without inferred ports
+        }
+        return names;
+      })();
+      return (await ifNamesPromise).get(ifIndex);
+    };
+
     // ── LLDP ──────────────────────────────────────────
     try {
       const [addrResults, nameResults, descResults, portResults, locPortIdResults, locPortDescResults] = await Promise.all([
@@ -226,6 +249,8 @@ export class DiscoveryEngine {
 
         const remotePort = portMap.get(indexKey);
         const localPort = localPortNames.get(indexParts[1]);
+        const parsedNum = Number(indexParts[1]);
+        const localPortNum = Number.isInteger(parsedNum) ? parsedNum : undefined;
         neighborMap.set(ip, {
           ip,
           hostname: nameMap.get(indexKey),
@@ -236,7 +261,7 @@ export class DiscoveryEngine {
           discoveryMethod: "lldp",
           isNew: false,
         });
-        lldpLinks.set(ip, [...(lldpLinks.get(ip) ?? []), { localPort, remotePort }]);
+        lldpLinks.set(ip, [...(lldpLinks.get(ip) ?? []), { localPort, localPortNum, remotePort }]);
       }
     } catch (err) {
       errors.push(`LLDP walk failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -318,8 +343,18 @@ export class DiscoveryEngine {
             ? lldpLinks.get(neighbor.ip)!
             : [{ localPort: neighbor.localPort, remotePort: neighbor.sourcePort }];
           for (const link of links) {
-            await this.db.insert(topologyEdges).values({ sourceDeviceId: device.id, targetDeviceId: neighborId, sourcePort: link.remotePort ?? "", localPort: link.localPort ?? null, remotePort: link.remotePort ?? null, discoveryMethod: neighbor.discoveryMethod })
-              .onConflictDoUpdate({ target: [topologyEdges.sourceDeviceId, topologyEdges.targetDeviceId, topologyEdges.sourcePort], set: { lastSeenAt: new Date(), discoveryMethod: neighbor.discoveryMethod, localPort: link.localPort ?? null, remotePort: link.remotePort ?? null } });
+            let localPort = link.localPort;
+            let localPortInferred = false;
+            if (!localPort && link.localPortNum !== undefined) {
+              localPort = await lookupIfName(link.localPortNum);
+              localPortInferred = localPort !== undefined;
+              if (localPortInferred && !neighbor.localPort) {
+                neighbor.localPort = localPort;
+                neighbor.localPortInferred = true;
+              }
+            }
+            await this.db.insert(topologyEdges).values({ sourceDeviceId: device.id, targetDeviceId: neighborId, sourcePort: link.remotePort ?? "", localPort: localPort ?? null, localPortInferred, remotePort: link.remotePort ?? null, discoveryMethod: neighbor.discoveryMethod })
+              .onConflictDoUpdate({ target: [topologyEdges.sourceDeviceId, topologyEdges.targetDeviceId, topologyEdges.sourcePort], set: { lastSeenAt: new Date(), discoveryMethod: neighbor.discoveryMethod, localPort: localPort ?? null, localPortInferred, remotePort: link.remotePort ?? null } });
           }
         }
       } catch (err) {

@@ -23,6 +23,12 @@ export function findUnitConflict(existing: UnitSpan[], candidate: UnitSpan) {
   return existing.find(span => span.id !== candidate.id && unitsOverlap(span, candidate));
 }
 
+export function occupiedMessage(span: Pick<UnitSpan, "startUnit" | "heightUnits">, by = "") {
+  const end = unitEnd(span);
+  const subject = end === span.startUnit ? `Unit ${span.startUnit} is` : `Units ${span.startUnit}-${end} are`;
+  return `${subject} already occupied${by}`;
+}
+
 export function fitsInRack(span: UnitSpan, totalUnits: number) {
   return span.startUnit >= 1 && unitEnd(span) <= totalUnits;
 }
@@ -101,3 +107,24 @@ export function generatePatchPanelPorts(count: number): GeneratedPanelPort[] {
   }
   return ports;
 }
+
+// ─── Unique violations ───────────────────────────────
+
+function readString(value: unknown, key: string): string | undefined {
+  if (typeof value !== "object" || value === null || !(key in value)) return undefined;
+  const field = (value as Record<string, unknown>)[key];
+  return typeof field === "string" ? field : undefined;
+}
+
+export function isUniqueViolation(error: unknown, constraint: string): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current !== undefined && current !== null; depth++) {
+    const name = readString(current, "constraint_name") ?? readString(current, "constraint");
+    if (readString(current, "code") === "23505" && name === constraint) return true;
+    current = typeof current === "object" ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return false;
+}
+
+export const RACK_NAME_UNIQUE_CONSTRAINT = "racks_site_room_name_unique";
+export const DUPLICATE_RACK_MESSAGE = "A rack with this name already exists in the same site and room";

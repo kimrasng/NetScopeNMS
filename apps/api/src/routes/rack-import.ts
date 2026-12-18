@@ -10,7 +10,7 @@ import {
   buildPreview, MAX_CSV_LENGTH, parseImportCsv, planCables, planPlacements,
   type CablePlan, type CsvRow, type ImportKind, type PlacementPlan, type PreviewResponse,
 } from "../services/rack-import.js";
-import { generatePatchPanelPorts, type RackFace } from "../services/racks.js";
+import { DUPLICATE_RACK_MESSAGE, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace } from "../services/racks.js";
 import { logAudit } from "./audit-logs.js";
 
 const importSchema = z.object({ kind: z.enum(["placements", "cables"]), csv: z.string().min(1).max(MAX_CSV_LENGTH) });
@@ -168,6 +168,7 @@ export async function rackImportRoutes(app: FastifyInstance) {
       return { created: result.created, skipped: result.skipped };
     } catch (error) {
       if (error instanceof ImportRejected) return reply.code(409).send({ ...error.preview, error: "The import contains errors. Run Preview again to review them." });
+      if (isUniqueViolation(error, RACK_NAME_UNIQUE_CONSTRAINT)) throw new HttpError(409, DUPLICATE_RACK_MESSAGE);
       throw error;
     }
   });
