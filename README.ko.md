@@ -375,6 +375,19 @@ API, 마이그레이션·시드 도구와 웹 설정은 루트 `.env`의 기본�
 
 `yarn db:migrate`는 저장소의 마이그레이션을 적용하고 지표 하이퍼테이블, 인덱스와 Timescale 정책을 초기화합니다. 업그레이드는 과거 지표를 보존하며 충돌하는 기존 인터페이스·장애 행은 `migration_archives`에 남깁니다. 실제 설치를 업그레이드하기 전에는 DB를 백업하세요.
 
+### 기존 설치 업그레이드
+
+1. 먼저 DB를 백업합니다. 예: `pg_dump -Fc "$DATABASE_URL" -f netpulse-$(date +%F).dump`
+2. 마이그레이션하려는 DB에 대해 읽기 전용 사전 점검을 실행합니다(`DATABASE_URL`은 환경 변수 또는 루트 `.env`에서 읽습니다).
+
+   ```bash
+   yarn -s db:check-upgrade          # 사람이 읽는 보고서
+   yarn -s db:check-upgrade --json   # 기계가 읽는 보고서
+   ```
+
+   이 점검은 읽기 전용 트랜잭션에서 실행되며 마이그레이션 0008 적용 전후 모두 동작합니다. 종료 코드: `0` 문제 없음, `1` 차단 문제([중복 랙](#중복-랙-duplicate-racks)이 있어 마이그레이션 0008이 실패함), `2` 경고만 있음(랙 장비 U 위치 겹침 또는 랙 높이를 넘는 장비. DB가 막지 않던 항목이며 마이그레이션을 막지는 않음), `3` 점검 자체 실패(예: 연결 불가). 중복 그룹마다 병합 미리보기를 보여 줍니다. 중복 랙의 장비를 가장 오래된 랙으로 옮길 때 겹치는 장비와, 그 랙의 `total_units`가 충분한지를 알려 줍니다.
+3. 보고된 문제를 정리한 뒤 `yarn db:migrate`를 실행합니다. 확인하려면 점검을 다시 실행하세요.
+
 ### 중복 랙 (Duplicate racks)
 
 마이그레이션 0008은 랙 이름을 site와 room 단위로 고유하게 만듭니다. 먼저 공백(빈 문자열 또는 공백 문자뿐인 값)인 site·room을 `NULL`로 정규화한 다음 중복을 검사하므로 `('A', NULL)`과 `('A', '')`는 중복으로 취급합니다. 이미 중복이 있으면 마이그레이션이 `Duplicate racks must be renamed or merged before upgrading: …` 메시지와 함께 중단되고 아무것도 변경하지 않습니다. 다음 쿼리로 중복을 확인하세요(마이그레이션처럼 공백을 제거해 비교합니다).
@@ -405,7 +418,17 @@ WHERE (a.face = b.face OR a.face = 'both' OR b.face = 'both')
   AND b.start_unit <= a.start_unit + a.height_units - 1;
 ```
 
-결과가 있으면 겹치는 장비의 위치를 옮기거나 크기를 조정한 뒤 병합하세요.
+결과가 있으면 겹치는 장비의 위치를 옮기거나 크기를 조정한 뒤 병합하세요. `yarn -s db:check-upgrade`는 각 중복 그룹의 병합 미리보기로 이 겹침 목록을 출력합니다. 남기는 랙은 옮겨 오는 장비를 담을 만큼 높아야 하므로, 삭제할 랙 장비의 가장 높은 끝 위치(`start_unit + height_units - 1`)와 남기는 랙의 `total_units`를 비교하세요. 미리보기는 이를 "needs at least N U"로 보여 주며, 직접 확인하는 쿼리는 다음과 같습니다.
+
+```sql
+SELECT k.total_units AS keep_total_units,
+       max(u.start_unit + u.height_units - 1) AS required_units
+FROM racks k, rack_units u
+WHERE k.id = '<keep>' AND u.rack_id IN ('<keep>', '<remove>')
+GROUP BY k.total_units;
+```
+
+`required_units`가 더 크면 먼저 남기는 랙의 높이를 늘리세요(`UPDATE racks SET total_units = <required_units> WHERE id = '<keep>';`, 최대 100). 그런 다음 병합합니다.
 
 ```sql
 UPDATE rack_units SET rack_id = '<keep>' WHERE rack_id = '<remove>';

@@ -375,6 +375,19 @@ The API, migration/seed tools and web configuration load root `.env` defaults. I
 
 `yarn db:migrate` applies checked-in migrations and initializes the metrics hypertable, indexes and Timescale policies. Upgrades preserve historical metrics; conflicting legacy interface/incident rows are retained in `migration_archives`. Take a database backup before upgrading a real installation.
 
+### Upgrading an existing installation
+
+1. Back up the database first, for example `pg_dump -Fc "$DATABASE_URL" -f netpulse-$(date +%F).dump`.
+2. Run the read-only pre-upgrade check against the database you are about to migrate (`DATABASE_URL` is read from the environment or root `.env`):
+
+   ```bash
+   yarn -s db:check-upgrade          # human-readable report
+   yarn -s db:check-upgrade --json   # machine-readable report
+   ```
+
+   The check runs in a read-only transaction and works before and after migration 0008. Exit codes: `0` clean; `1` blocking issues, i.e. [duplicate racks](#duplicate-racks) that make migration 0008 fail; `2` warnings only (overlapping rack units or units taller than their rack, which the database never prevented and which do not block the migration); `3` the check itself failed (for example it could not connect). For each duplicate group the report includes a merge preview: which units would overlap and whether the oldest rack's `total_units` is large enough if you merge the duplicates into it.
+3. Fix what the check reports, then run `yarn db:migrate` and re-run the check if you want confirmation.
+
 ### Duplicate racks
 
 Migration 0008 makes rack names unique per site and room. It first normalizes a blank site or room (empty or whitespace only) to `NULL`, then checks for duplicates, so `('A', NULL)` and `('A', '')` count as duplicates. If your database already has duplicates, the migration stops with `Duplicate racks must be renamed or merged before upgrading: …` and changes nothing. List them with (after trimming, as the migration does):
@@ -405,7 +418,17 @@ WHERE (a.face = b.face OR a.face = 'both' OR b.face = 'both')
   AND b.start_unit <= a.start_unit + a.height_units - 1;
 ```
 
-If it returns rows, move or resize the conflicting units first. Then merge:
+If it returns rows, move or resize the conflicting units first. `yarn -s db:check-upgrade` prints this overlap list for every duplicate group as its merge preview. The kept rack must also be tall enough for the units you move into it, so check its `total_units` against the highest unit end (`start_unit + height_units - 1`) among the units of the rack you remove. The preview reports this as "needs at least N U"; the manual query is:
+
+```sql
+SELECT k.total_units AS keep_total_units,
+       max(u.start_unit + u.height_units - 1) AS required_units
+FROM racks k, rack_units u
+WHERE k.id = '<keep>' AND u.rack_id IN ('<keep>', '<remove>')
+GROUP BY k.total_units;
+```
+
+If `required_units` is larger, raise the kept rack's height first (`UPDATE racks SET total_units = <required_units> WHERE id = '<keep>';`, at most 100). Then merge:
 
 ```sql
 UPDATE rack_units SET rack_id = '<keep>' WHERE rack_id = '<remove>';
