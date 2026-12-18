@@ -1,12 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { racks, rackUnits, devices, devicePorts } from "@netpulse/shared";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { assertDeviceAccess, HttpError } from "../services/access.js";
 import { bodySchema } from "../services/contracts.js";
 import { DUPLICATE_RACK_MESSAGE, findUnitConflict, fitsInRack, occupiedMessage, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace } from "../services/racks.js";
-import { rackVisible } from "../services/rack-access.js";
+import { rackVisible, visibleDeviceCount } from "../services/rack-access.js";
 import { logAudit } from "./audit-logs.js";
 
 const optionalText = z.string().max(255).nullable().optional().transform(value => {
@@ -71,12 +71,7 @@ async function assertPlacement(tx: Tx, rack: typeof racks.$inferSelect, span: { 
 
 export async function rackRoutes(app: FastifyInstance) {
   app.get("/", { preHandler: [authenticate] }, async request => {
-    const allowed = request.userDeviceIds;
-    const deviceCount = allowed === null
-      ? sql<number>`(select count(*) from rack_units ru where ru.rack_id = racks.id and ru.device_id is not null)`
-      : !allowed?.length
-        ? sql<number>`0`
-        : sql<number>`(select count(*) from rack_units ru where ru.rack_id = racks.id and ${inArray(sql`ru.device_id`, allowed)})`;
+    const deviceCount = visibleDeviceCount(request, sql`racks.id`);
     const data = await app.db.select({
       id: racks.id, name: racks.name, site: racks.site, room: racks.room, totalUnits: racks.totalUnits,
       descendingUnits: racks.descendingUnits, notes: racks.notes, createdAt: racks.createdAt, updatedAt: racks.updatedAt,

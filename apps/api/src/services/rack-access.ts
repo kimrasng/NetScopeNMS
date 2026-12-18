@@ -25,3 +25,11 @@ export async function assertRackVisible(request: FastifyRequest, rackId: string)
   const visible = await visibleRackIds(request.server.db, request, [rackId]);
   if (!visible.has(rackId)) throw new HttpError(404, "Rack not found");
 }
+
+// Counts only devices the user can access; occupied U stays physical because it reveals no identity.
+export function visibleDeviceCount(request: FastifyRequest, rackId: AnyColumn | SQL): SQL<number> {
+  const ids = request.userDeviceIds;
+  if (ids === null) return sql<number>`(select count(*) from rack_units ru where ru.rack_id = ${rackId} and ru.device_id is not null)`;
+  if (!ids?.length) return sql<number>`0`;
+  return sql<number>`(select count(*) from rack_units ru where ru.rack_id = ${rackId} and ${inArray(sql`ru.device_id`, ids)})`;
+}

@@ -66,6 +66,10 @@ export const API_MESSAGE_TEMPLATES = [
   "Missing required columns: {columns}",
   "Too many rows (maximum {max})",
   "Unterminated quoted field starting on line {line}",
+  "Rate limit exceeded, retry in {n} second",
+  "Rate limit exceeded, retry in {n} seconds",
+  "Rate limit exceeded, retry in {n} minute",
+  "Rate limit exceeded, retry in {n} minutes",
 ] as const;
 
 const NESTED = new Set(["message"]);

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { FastifyRequest } from "fastify";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { racks, type Database } from "@netpulse/shared";
-import { assertRackVisible, rackVisible, visibleRackIds } from "../services/rack-access.js";
+import { assertRackVisible, rackVisible, visibleDeviceCount, visibleRackIds } from "../services/rack-access.js";
 import { assertRestrictedScopeNotEmpty, EMPTY_RESTRICTED_SCOPE_MESSAGE } from "../services/access.js";
 
 const dialect = new PgDialect();
@@ -64,5 +64,23 @@ describe("Restricted scope validation", () => {
     expect(() => assertRestrictedScopeNotEmpty("restricted", ["d1"], [])).not.toThrow();
     expect(() => assertRestrictedScopeNotEmpty("restricted", [], ["g1"])).not.toThrow();
     expect(() => assertRestrictedScopeNotEmpty("all", [], [])).not.toThrow();
+  });
+});
+
+describe("Rack list device count", () => {
+  const count = (ids: string[] | null) => dialect.sqlToQuery(visibleDeviceCount(requestFor(ids), racks.id));
+
+  it("counts every placed device for unrestricted users", () => {
+    expect(count(null).sql).toContain("ru.device_id is not null");
+  });
+
+  it("counts only in-scope devices for restricted users", () => {
+    const query = count(["d1", "d2"]);
+    expect(query.sql).toContain("ru.device_id in");
+    expect(query.params).toEqual(["d1", "d2"]);
+  });
+
+  it("counts nothing for an empty scope", () => {
+    expect(count([]).sql).toBe("0");
   });
 });

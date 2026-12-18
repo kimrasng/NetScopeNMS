@@ -27,6 +27,13 @@ describe("translateApiMessage", () => {
     expect(translateApiMessage("Missing required columns: rack, start_unit", ko)).toBe("필수 열이 없습니다: rack, start_unit");
   });
 
+  it("translates rate limit messages", () => {
+    expect(translateApiMessage("Rate limit exceeded, retry in 1 second", ko)).toBe("요청이 너무 많습니다. 1초 후 다시 시도하세요.");
+    expect(translateApiMessage("Rate limit exceeded, retry in 30 seconds", ko)).toBe("요청이 너무 많습니다. 30초 후 다시 시도하세요.");
+    expect(translateApiMessage("Rate limit exceeded, retry in 1 minute", ko)).toBe("요청이 너무 많습니다. 1분 후 다시 시도하세요.");
+    expect(translateApiMessage("Rack not found", ko)).toBe("랙을 찾을 수 없습니다.");
+  });
+
   it("translates nested end messages", () => {
     expect(translateApiMessage("End A: Device \"x\" was not found or is not accessible", ko)).toBe("A단: 장비 \"x\"을(를) 찾을 수 없거나 접근할 수 없습니다.");
     expect(translateApiMessage("End B: port is already connected by line 3", ko)).toBe("B단: 포트가 이미 3번째 줄에서 연결되었습니다.");

@@ -109,7 +109,7 @@ export default function RackDetailPage() {
   const [panelCount, setPanelCount] = useState("24");
 
   if (loading && !rack) return <Box textAlign="center" padding="xxl"><Spinner size="large" /></Box>;
-  if (error || !rack) return <Alert type="error" action={<Button onClick={() => router.push("/racks")}>{t("Racks")}</Button>}>{error ?? t("Rack not found")}</Alert>;
+  if (error || !rack) return <Alert type="error" action={<Button onClick={() => router.push("/racks")}>{t("Racks")}</Button>}>{error ? translateApiMessage(error, t) : t("Rack not found")}</Alert>;
 
   const kindLabel = (unit: RackUnit) => t(`rackUnit.${unit.kind}`);
   return <ContentLayout header={<Header variant="h1" description={[rack.site, rack.room].filter(Boolean).join(" · ") || undefined} actions={manage && <Button variant="primary" onClick={() => openAdd()}>{t("Add equipment")}</Button>}>{rack.name}</Header>}>
