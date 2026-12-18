@@ -1,5 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { cables, cableSuggestionRuns, devicePorts, devices, rackUnits, topologyEdges, type Database, type SuggestionRunIssue } from "@netpulse/shared";
+import { loadTraceDataBulk, type TraceNode } from "./cable-trace.js";
+import { traceCablePath, type TraceCable } from "./racks.js";
 import { issueSignature, RUN_RETENTION_COUNT, RUN_RETENTION_DAYS } from "./cable-suggestion-runs.js";
 
 const PORT_PREFIXES: Array<[RegExp, string]> = [
@@ -51,10 +53,23 @@ export interface SuggestionCable {
 
 export type SuggestionSource = "lldp" | "lldp_inferred";
 
+export type UnmatchedSide = "local" | "remote" | "both";
+
+export interface PlanConflict {
+  edgeId: string;
+  portAId?: string;
+  portBId?: string;
+  reason: "port_in_use" | "confirmed_path_port_mismatch";
+  conflictingCableId: string;
+  peerPortId?: string;
+  viaPortIds?: string[];
+}
+
 export interface SuggestionPlan {
   suggestions: Array<{ portAId: string; portBId: string; edgeId: string; source: SuggestionSource }>;
-  conflicts: Array<{ edgeId: string; portAId: string; portBId: string; reason: "port_in_use"; conflictingCableId: string }>;
-  unmatched: Array<{ edgeId: string; reason: "port_not_found" | "inferred_port_unresolved" | "same_port" | "local_port_unknown"; inferred: boolean }>;
+  conflicts: PlanConflict[];
+  unmatched: Array<{ edgeId: string; reason: "port_not_found" | "inferred_port_unresolved" | "same_port" | "local_port_unknown"; inferred: boolean; unmatchedSide?: UnmatchedSide }>;
+  confirmedViaPanel: string[];
   supportedPairs: Set<string>;
   checkedEdges: number;
 }
@@ -62,6 +77,8 @@ export interface SuggestionPlan {
 export interface PlanOptions {
   now?: Date;
   maxAgeDays?: number;
+  // Confirmed-cable graph (ports + confirmed cables) used to follow paths through patch panels.
+  trace?: { ports: TraceNode[]; cables: TraceCable[] };
 }
 
 export function portOrNull(port: string | null | undefined) {
@@ -79,17 +96,39 @@ function findPort(ports: SuggestionPort[], deviceId: string, name: string) {
     ?? candidates.find(port => port.label && normalizePortName(port.label) === wanted);
 }
 
+interface ConfirmedPath {
+  end: TraceNode;
+  complete: boolean;
+  via: string[];
+  cableId: string;
+}
+
 export function planCableSuggestions(edges: SuggestionEdge[], ports: SuggestionPort[], cables: SuggestionCable[], options: PlanOptions = {}): SuggestionPlan {
   const now = (options.now ?? new Date()).getTime();
   const maxAgeMs = (options.maxAgeDays ?? SUGGESTION_EDGE_MAX_AGE_DAYS) * DAY_MS;
   const fresh = edges.filter(edge => now - edge.lastSeenAt.getTime() <= maxAgeMs)
     .sort((a, b) => Number(Boolean(a.localPortInferred)) - Number(Boolean(b.localPortInferred)));
-  const plan: SuggestionPlan = { suggestions: [], conflicts: [], unmatched: [], supportedPairs: new Set(), checkedEdges: fresh.length };
+  const plan: SuggestionPlan = { suggestions: [], conflicts: [], unmatched: [], confirmedViaPanel: [], supportedPairs: new Set(), checkedEdges: fresh.length };
   const knownPairs = new Map(cables.map(cable => [pairKey(cable.portAId, cable.portBId), cable]));
   const confirmedByPort = new Map<string, string>();
   for (const cable of cables) {
     if (cable.status === "confirmed") { confirmedByPort.set(cable.portAId, cable.id); confirmedByPort.set(cable.portBId, cable.id); }
   }
+
+  const traceNodes = new Map((options.trace?.ports ?? []).map(node => [node.id, node]));
+  const traceCache = new Map<string, ConfirmedPath | null>();
+  const confirmedPath = (portId: string): ConfirmedPath | null => {
+    if (!options.trace || !confirmedByPort.has(portId)) return null;
+    if (!traceCache.has(portId)) {
+      const result = traceCablePath(portId, options.trace.ports, options.trace.cables);
+      const end = traceNodes.get(result.endPortId);
+      const via = result.hops.slice(1).flatMap(hop => (traceNodes.get(hop.portId)?.deviceId === null ? [hop.portId] : []));
+      traceCache.set(portId, end ? { end, complete: result.complete, via, cableId: confirmedByPort.get(portId) ?? "" } : null);
+    }
+    return traceCache.get(portId) ?? null;
+  };
+  const pathConflict = (edgeId: string, local: SuggestionPort | undefined, remote: SuggestionPort | undefined, path: ConfirmedPath, reason: PlanConflict["reason"]): PlanConflict =>
+    ({ edgeId, portAId: local?.id, portBId: remote?.id, reason, conflictingCableId: path.cableId, peerPortId: path.end.id, viaPortIds: path.via });
 
   for (const edge of fresh) {
     const inferred = Boolean(edge.localPortInferred);
@@ -97,7 +136,14 @@ export function planCableSuggestions(edges: SuggestionEdge[], ports: SuggestionP
     const local = findPort(ports, edge.sourceDeviceId, edge.localPort);
     const remote = findPort(ports, edge.targetDeviceId, edge.remotePort);
     if (!local || !remote) {
-      plan.unmatched.push({ edgeId: edge.id, reason: !local && inferred ? "inferred_port_unresolved" : "port_not_found", inferred });
+      const found = local ?? remote;
+      const neighbor = local ? edge.targetDeviceId : edge.sourceDeviceId;
+      const path = found ? confirmedPath(found.id) : null;
+      if (path?.complete && path.end.deviceId === neighbor) {
+        plan.conflicts.push(pathConflict(edge.id, local, remote, path, "confirmed_path_port_mismatch"));
+        continue;
+      }
+      plan.unmatched.push({ edgeId: edge.id, reason: !local && inferred ? "inferred_port_unresolved" : "port_not_found", inferred, unmatchedSide: !local && !remote ? "both" : !local ? "local" : "remote" });
       continue;
     }
     if (local.id === remote.id) { plan.unmatched.push({ edgeId: edge.id, reason: "same_port", inferred }); continue; }
@@ -107,6 +153,16 @@ export function planCableSuggestions(edges: SuggestionEdge[], ports: SuggestionP
     const pendingSuggestion = known?.status === "suggested" && (known.source === undefined || known.source === "lldp" || known.source === "lldp_inferred");
     if (known && !pendingSuggestion) { plan.supportedPairs.add(key); continue; }
     const conflictingCableId = confirmedByPort.get(local.id) ?? confirmedByPort.get(remote.id);
+    const paths = [{ path: confirmedPath(local.id), wantedPort: remote.id, wantedDevice: edge.targetDeviceId }, { path: confirmedPath(remote.id), wantedPort: local.id, wantedDevice: edge.sourceDeviceId }]
+      .flatMap(item => (item.path ? [{ ...item, path: item.path }] : []));
+    if (conflictingCableId && paths.length > 0) {
+      const complete = paths.filter(item => item.path.complete);
+      if (complete.some(item => item.path.end.id === item.wantedPort)) { plan.confirmedViaPanel.push(edge.id); continue; }
+      const sameDevice = complete.find(item => item.path.end.deviceId === item.wantedDevice);
+      if (sameDevice) { plan.conflicts.push(pathConflict(edge.id, local, remote, sameDevice.path, "confirmed_path_port_mismatch")); continue; }
+      plan.conflicts.push(pathConflict(edge.id, local, remote, paths[0].path, "port_in_use"));
+      continue;
+    }
     if (!conflictingCableId) plan.supportedPairs.add(key);
     if (known) {
       if (conflictingCableId) plan.conflicts.push({ edgeId: edge.id, portAId: local.id, portBId: remote.id, reason: "port_in_use", conflictingCableId });
@@ -141,6 +197,7 @@ export interface SuggestionRunResult {
   removed: number;
   conflicts: SuggestionRunIssue[];
   unmatched: SuggestionRunIssue[];
+  confirmedViaPanel: number;
 }
 
 export const SUGGESTION_RUN_LOCK_KEY = 7_203_150_001;
@@ -160,7 +217,10 @@ export async function generateCableSuggestions(db: Database, options: Suggestion
     const portIds = ports.map(port => port.id);
     const existing = portIds.length === 0 ? [] : await tx.select({ id: cables.id, portAId: cables.portAId, portBId: cables.portBId, status: cables.status, source: cables.source }).from(cables).where(or(inArray(cables.portAId, portIds), inArray(cables.portBId, portIds)));
 
-    const plan = planCableSuggestions(usable, ports, existing, { now, maxAgeDays });
+    const confirmedPortIds = [...new Set(existing.filter(cable => cable.status === "confirmed").flatMap(cable => [cable.portAId, cable.portBId]))].filter(id => portIds.includes(id));
+    const trace = confirmedPortIds.length === 0 ? { ports: [], cables: [] } : await loadTraceDataBulk(tx, confirmedPortIds);
+
+    const plan = planCableSuggestions(usable, ports, existing, { now, maxAgeDays, trace });
 
     const suggested = await tx.select({ id: cables.id, portAId: cables.portAId, portBId: cables.portBId }).from(cables)
       .where(and(eq(cables.status, "suggested"), inArray(cables.source, ["lldp", "lldp_inferred"])));
@@ -177,17 +237,19 @@ export async function generateCableSuggestions(db: Database, options: Suggestion
     const edgeById = new Map(usable.map(edge => [edge.id, edge]));
     const nameRows = deviceIds.length === 0 ? [] : await tx.select({ id: devices.id, name: devices.name }).from(devices).where(inArray(devices.id, deviceIds));
     const names = new Map(nameRows.map(row => [row.id, row.name]));
-    const cableById = new Map(existing.map(cable => [cable.id, cable]));
-    const peerPortIds = plan.conflicts.flatMap(conflict => {
-      const cable = cableById.get(conflict.conflictingCableId);
-      if (!cable) return [];
-      const own = cable.portAId === conflict.portAId || cable.portBId === conflict.portAId ? conflict.portAId : conflict.portBId;
-      return [cable.portAId === own ? cable.portBId : cable.portAId];
-    });
-    const peerRows = peerPortIds.length === 0 ? [] : await tx.select({ id: devicePorts.id, name: devicePorts.name, deviceId: devicePorts.deviceId, deviceName: devices.name, unitLabel: rackUnits.label })
-      .from(devicePorts).leftJoin(devices, eq(devices.id, devicePorts.deviceId)).leftJoin(rackUnits, eq(rackUnits.id, devicePorts.rackUnitId)).where(inArray(devicePorts.id, peerPortIds));
-    const peerLabels = new Map(peerRows.map(row => [row.id, `${row.deviceName ?? row.unitLabel ?? "Patch panel"} · ${row.name}`]));
-    const peerDeviceIds = new Map(peerRows.map(row => [row.id, row.deviceId]));
+    const traceNodes = new Map(trace.ports.map(node => [node.id, node]));
+    const labelUnitIds = [...new Set(plan.conflicts.flatMap(conflict => [conflict.peerPortId, ...(conflict.viaPortIds ?? [])]).flatMap(id => { const unit = id ? traceNodes.get(id)?.rackUnitId : null; return unit ? [unit] : []; }))];
+    const unitRows = labelUnitIds.length === 0 ? [] : await tx.select({ id: rackUnits.id, label: rackUnits.label }).from(rackUnits).where(inArray(rackUnits.id, labelUnitIds));
+    const unitLabels = new Map(unitRows.map(row => [row.id, row.label]));
+    const peerDeviceNameIds = [...new Set(plan.conflicts.flatMap(conflict => { const id = conflict.peerPortId ? traceNodes.get(conflict.peerPortId)?.deviceId : null; return id && !names.has(id) ? [id] : []; }))];
+    const peerNameRows = peerDeviceNameIds.length === 0 ? [] : await tx.select({ id: devices.id, name: devices.name }).from(devices).where(inArray(devices.id, peerDeviceNameIds));
+    for (const row of peerNameRows) names.set(row.id, row.name);
+    const unitLabelOf = (portId: string) => { const unit = traceNodes.get(portId)?.rackUnitId; return (unit ? unitLabels.get(unit) : null) ?? "Patch panel"; };
+    const portLabel = (portId: string) => {
+      const node = traceNodes.get(portId);
+      if (!node) return null;
+      return `${(node.deviceId ? names.get(node.deviceId) : null) ?? unitLabelOf(portId)} · ${node.name}`;
+    };
 
     const describe = (edgeId: string, reason: string, inferred: boolean): SuggestionRunIssue => {
       const edge = edgeById.get(edgeId);
@@ -199,12 +261,18 @@ export async function generateCableSuggestions(db: Database, options: Suggestion
       };
     };
     const conflicts = plan.conflicts.map(conflict => {
-      const cable = cableById.get(conflict.conflictingCableId);
-      const own = cable && (cable.portAId === conflict.portAId || cable.portBId === conflict.portAId) ? conflict.portAId : conflict.portBId;
-      const peerId = cable ? (cable.portAId === own ? cable.portBId : cable.portAId) : undefined;
-      return { ...describe(conflict.edgeId, conflict.reason, Boolean(edgeById.get(conflict.edgeId)?.localPortInferred)), portAId: conflict.portAId, portBId: conflict.portBId, conflictingCableId: conflict.conflictingCableId, conflictingPeer: peerId ? peerLabels.get(peerId) ?? null : null, conflictingPeerDeviceId: peerId ? peerDeviceIds.get(peerId) ?? null : null };
+      const peer = conflict.peerPortId ? traceNodes.get(conflict.peerPortId) : undefined;
+      const via = [...new Set((conflict.viaPortIds ?? []).filter(id => id !== conflict.peerPortId).map(unitLabelOf))];
+      return {
+        ...describe(conflict.edgeId, conflict.reason, Boolean(edgeById.get(conflict.edgeId)?.localPortInferred)),
+        ...(conflict.portAId ? { portAId: conflict.portAId } : {}), ...(conflict.portBId ? { portBId: conflict.portBId } : {}),
+        conflictingCableId: conflict.conflictingCableId,
+        conflictingPeer: conflict.peerPortId ? portLabel(conflict.peerPortId) : null,
+        conflictingPeerDeviceId: peer?.deviceId ?? null,
+        ...(via.length > 0 ? { conflictingVia: via } : {}),
+      };
     });
-    const unmatched = plan.unmatched.map(item => describe(item.edgeId, item.reason, item.inferred));
+    const unmatched = plan.unmatched.map(item => ({ ...describe(item.edgeId, item.reason, item.inferred), ...(item.unmatchedSide ? { unmatchedSide: item.unmatchedSide } : {}) }));
 
     let runId: string | null = null;
     let skip = false;
@@ -225,6 +293,6 @@ export async function generateCableSuggestions(db: Database, options: Suggestion
       await tx.execute(sql`delete from cable_suggestion_runs where trigger = ${trigger} and id not in (select id from cable_suggestion_runs where trigger = ${trigger} order by created_at desc, id desc limit ${RUN_RETENTION_COUNT})`);
     }
 
-    return { runId, edges: plan.checkedEdges, created: plan.suggestions.length, removed, conflicts, unmatched };
+    return { runId, edges: plan.checkedEdges, created: plan.suggestions.length, removed, conflicts, unmatched, confirmedViaPanel: plan.confirmedViaPanel.length };
   });
 }

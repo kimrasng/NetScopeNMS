@@ -390,7 +390,9 @@ export interface SuggestionRunIssue {
   conflictingCableId?: string;
   conflictingPeer?: string | null;
   conflictingPeerDeviceId?: string | null;
+  conflictingVia?: string[];
   conflictingPeerRestricted?: boolean;
+  unmatchedSide?: "local" | "remote" | "both";
 }
 
 export const cableSuggestionRuns = pgTable("cable_suggestion_runs", {

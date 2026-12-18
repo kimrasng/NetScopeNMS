@@ -70,3 +70,17 @@ describe("Issue signature", () => {
     expect(issueSignature([], [])).toBe("");
   });
 });
+
+describe("Far-end conflict masking", () => {
+  const farEnd = { ...issue("1", "a", "b"), reason: "confirmed_path_port_mismatch", conflictingCableId: "c1", conflictingPeer: "sw9 · Gi1", conflictingPeerDeviceId: "far", conflictingVia: ["PP-1"] };
+  it("masks a far-end device outside the user's scope, including the panel names", () => {
+    const [masked] = filterIssuesByScope([farEnd], ["a", "b"]);
+    expect(masked).toMatchObject({ conflictingPeer: null, conflictingPeerRestricted: true });
+    expect(masked).not.toHaveProperty("conflictingVia");
+    expect(masked).not.toHaveProperty("conflictingCableId");
+    expect(masked).not.toHaveProperty("conflictingPeerDeviceId");
+  });
+  it("keeps the far end when its device is in scope", () => {
+    expect(filterIssuesByScope([farEnd], ["a", "b", "far"])).toEqual([farEnd]);
+  });
+});
