@@ -29,6 +29,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./ai-defaults": "./src/ai-defaults.ts",
     "./environment": "./src/env.ts"
   }
 }

@@ -259,7 +259,7 @@ describe("AIEngine", () => {
       const result = await engine.testConnection();
 
       expect(result.ok).toBe(false);
-      expect(result.error).toBe("Network error");
+      expect(result.error).toBe("OpenAI request failed: Network error");
     });
 
     it("uses default model name when model not specified", async () => {
@@ -271,7 +271,7 @@ describe("AIEngine", () => {
       const engine = new AIEngine(makeConfig({ model: undefined }));
       const result = await engine.testConnection();
 
-      expect(result.model).toBe("default");
+      expect(result.model).toBe("gpt-4o");
     });
   });
 

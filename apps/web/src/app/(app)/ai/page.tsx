@@ -17,6 +17,7 @@ import Form from "@cloudscape-design/components/form";
 import Select from "@cloudscape-design/components/select";
 import Toggle from "@cloudscape-design/components/toggle";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import { effectiveModel, hasUrlCredentials } from "@/lib/ai-provider";
 import PromptInput from "@cloudscape-design/components/prompt-input";
 import Alert from "@cloudscape-design/components/alert";
 import ExpandableSection from "@cloudscape-design/components/expandable-section";
@@ -159,6 +160,7 @@ function ProvidersTab() {
     if (!form.name.trim()) { setFormError(t("Name is required.")); return; }
     if (!editingId && !form.apiKey.trim()) { setFormError(t("API key is required.")); return; }
     if (form.type === "custom" && !form.baseUrl.trim()) { setFormError(t("Base URL is required for a custom provider.")); return; }
+    if (hasUrlCredentials(form.baseUrl)) { setFormError(t("Remove the user name and password from the URL; use the API key field")); return; }
     if (form.baseUrl) { try { if (!["http:", "https:"].includes(new URL(form.baseUrl).protocol)) throw new Error(); } catch { setFormError(t("Enter an HTTP or HTTPS URL.")); return; } }
     setSaving(true); setFormError("");
     const body = { name: form.name.trim(), type: form.type, model: form.model || undefined, baseUrl: form.baseUrl || undefined, enabled: form.enabled, isDefault: form.isDefault, ...(form.apiKey ? { apiKey: form.apiKey } : {}) };
@@ -185,7 +187,7 @@ function ProvidersTab() {
     <Table items={providers ?? []} loading={loading} loadingText={t("ai.providers")} variant="container" header={<Header variant="h2" counter={`(${providers?.length ?? 0})`} actions={<Button variant="primary" onClick={() => open()}>{t("ai.addProvider")}</Button>}>{t("ai.providers")}</Header>} columnDefinitions={[
       { id: "name", header: t("ai.providerName"), cell: provider => provider.name },
       { id: "type", header: t("ai.providerType"), cell: provider => types.find(type => type.value === provider.type)?.label },
-      { id: "model", header: t("ai.model"), cell: provider => provider.model || "—" },
+      { id: "model", header: t("ai.model"), cell: provider => { const model = effectiveModel(provider.type, provider.model); return model.isDefault && provider.type !== "custom" ? `${model.name} ${t("(default)")}` : model.name; } },
       { id: "enabled", header: t("common.enabled"), cell: provider => <StatusIndicator type={provider.enabled ? "success" : "stopped"}>{t(provider.enabled ? "common.enabled" : "Disabled")}</StatusIndicator> },
       { id: "default", header: t("ai.isDefault"), cell: provider => provider.isDefault ? t("ai.isDefault") : "—" },
       { id: "actions", header: t("common.actions"), cell: provider => <SpaceBetween direction="horizontal" size="xs"><Button variant="inline-link" loading={testingId === provider.id} onClick={() => test(provider.id)}>{t("ai.testProvider")}</Button><Button variant="inline-link" onClick={() => open(provider)}>{t("common.edit")}</Button><Button variant="inline-link" onClick={() => { setDeleting(provider); setDeleteError(""); }}>{t("common.delete")}</Button></SpaceBetween> },
@@ -195,7 +197,7 @@ function ProvidersTab() {
         <FormField label={t("ai.providerName")}><Input value={form.name} onChange={({ detail }) => setForm(previous => ({ ...previous, name: detail.value }))} /></FormField>
         <FormField label={t("ai.selectType")}><Select selectedOption={types.find(type => type.value === form.type) ?? types[0]} options={types} onChange={({ detail }) => setForm(previous => ({ ...previous, type: detail.selectedOption.value as AIProviderType }))} /></FormField>
         <FormField label={t("ai.apiKey")} description={editingId ? t("Leave blank to keep the existing credential.") : undefined}><Input type="password" value={form.apiKey} onChange={({ detail }) => setForm(previous => ({ ...previous, apiKey: detail.value }))} /></FormField>
-        <FormField label={t("ai.model")}><Input value={form.model} onChange={({ detail }) => setForm(previous => ({ ...previous, model: detail.value }))} /></FormField>
+        <FormField label={t("ai.model")} constraintText={<>{t("Leave empty to use the default model:")} <code>{effectiveModel(form.type, "").name}</code></>}><Input value={form.model} onChange={({ detail }) => setForm(previous => ({ ...previous, model: detail.value }))} /></FormField>
         <FormField label={t("ai.baseUrl")} description={t(baseUrlHints[form.type].help)} constraintText={<>{form.type !== "custom" && <>{t("Leave empty to use the official endpoint.")} </>}{t("Example:")} <code>{baseUrlHints[form.type].example}</code></>}><Input placeholder={baseUrlHints[form.type].example} value={form.baseUrl} onChange={({ detail }) => setForm(previous => ({ ...previous, baseUrl: detail.value }))} /></FormField>
         <Toggle checked={form.enabled} onChange={({ detail }) => setForm(previous => ({ ...previous, enabled: detail.checked }))}>{t("common.enabled")}</Toggle>
         <Toggle checked={form.isDefault} onChange={({ detail }) => setForm(previous => ({ ...previous, isDefault: detail.checked }))}>{t("ai.isDefault")}</Toggle>

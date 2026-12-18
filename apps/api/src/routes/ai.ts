@@ -3,12 +3,14 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eq, sql } from "drizzle-orm";
 import { incidents, aiProviders } from "@netpulse/shared";
-import { AIEngine, getProviderEndpoint, redactUrl } from "@netpulse/ai-engine";
+import { AIEngine, getProviderEndpoint, redactUrl, sanitizeErrorMessage } from "@netpulse/ai-engine";
 import { HttpError, assertDeviceAccess } from "../services/access.js";
 import { getDefaultEngine, executeReadQuery, generateIncidentRca, findMentionedDeviceIds, loadPhysicalContextSafe, AI_DB_SCHEMA } from "../services/ai.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 
 const querySchema = z.object({ query: z.string().min(1).max(1000) });
+const BASE_URL_CREDENTIALS_MESSAGE = "Remove the user name and password from the URL; use the API key field";
+const hasNoCredentials = (value: string) => { try { const url = new URL(value); return !url.username && !url.password; } catch { return true; } };
 const chatSchema = z.object({ message: z.string().min(1).max(2000), incidentId: z.string().uuid() });
 
 /**
@@ -93,7 +95,7 @@ Provide concise, actionable answers.`,
     type: z.enum(["openai", "gemini", "claude", "custom"]),
     apiKey: z.string().min(1),
     model: z.string().optional(),
-    baseUrl: z.string().url().optional(),
+    baseUrl: z.string().url().refine(hasNoCredentials, { message: BASE_URL_CREDENTIALS_MESSAGE }).optional(),
     enabled: z.boolean().default(true),
     isDefault: z.boolean().default(false),
   });
@@ -160,7 +162,7 @@ Provide concise, actionable answers.`,
 
     const endpoint = redactUrl(getProviderEndpoint(config));
     const raw = result.error ?? "Provider reply did not contain the expected OK";
-    const message = provider.apiKey.length >= 6 ? raw.split(provider.apiKey).join("***") : raw;
+    const message = sanitizeErrorMessage(raw, { apiKey: provider.apiKey, baseUrl: config.baseUrl });
     return reply.code(502).send({ ...result, error: `${message} (endpoint: ${endpoint})`, endpoint });
   });
 }

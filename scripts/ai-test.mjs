@@ -174,6 +174,11 @@ async function runMockFailureCases(admin) {
   const unreachable = await addProvider(admin, { name: 'AI-Test unreachable openai', type: 'openai', apiKey: 'ai-test-secret-unreachable', baseUrl: 'http://127.0.0.1:1/v1?key=leak-me&api-version=1' });
   const openai = await request(`/api/ai/providers/${unreachable}/test`, 'POST', undefined, admin);
   check('Failed test shows the resolved URL without secret query params', openai.status === 502 && openai.data.error.includes('(endpoint: http://127.0.0.1:1/v1/chat/completions?api-version=1)') && !JSON.stringify(openai.data).includes('leak-me') && !JSON.stringify(openai.data).includes('ai-test-secret-unreachable'), openai.data);
+  const closed = await addProvider(admin, { name: 'AI-Test closed port', type: 'openai', apiKey: 'ai-test-secret-unreachable', baseUrl: `http://127.0.0.1:${Number(new URL(mockUrl).port) + 1}/v1`, isDefault: false });
+  const closedResult = await request(`/api/ai/providers/${closed}/test`, 'POST', undefined, admin);
+  check('Failed test explains the connection error', closedResult.status === 502 && closedResult.data.error.startsWith('OpenAI request failed: connection refused (ECONNREFUSED)'), closedResult.data);
+  const withCredentials = await request('/api/ai/providers', 'POST', { name: 'AI-Test credentials url', type: 'openai', apiKey: 'ai-test-secret-unreachable', baseUrl: 'http://opuser:oppass@127.0.0.1:1/v1', enabled: true, isDefault: false }, admin);
+  check('Base URL with embedded credentials is rejected without echoing them', withCredentials.status === 400 && JSON.stringify(withCredentials.data).includes('Remove the user name and password') && !JSON.stringify(withCredentials.data).includes('oppass'), withCredentials.data);
   const claude = await addProvider(admin, { name: 'AI-Test unreachable claude', type: 'claude', apiKey: 'ai-test-secret-unreachable', baseUrl: 'http://127.0.0.1:1', isDefault: false });
   const claudeResult = await request(`/api/ai/providers/${claude}/test`, 'POST', undefined, admin);
   check('Failed Claude test shows /v1/messages on the custom host', claudeResult.status === 502 && claudeResult.data.endpoint === 'http://127.0.0.1:1/v1/messages', claudeResult.data);

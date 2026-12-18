@@ -1,3 +1,4 @@
+import { AI_DEFAULT_MODELS } from "@netpulse/shared/ai-defaults";
 import type { AIProviderType } from "./index.js";
 
 // ─── Official Endpoints ──────────────────────────────
@@ -5,7 +6,7 @@ import type { AIProviderType } from "./index.js";
 export const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 export const CLAUDE_URL = "https://api.anthropic.com/v1/messages";
 export const GEMINI_HOST = "https://generativelanguage.googleapis.com";
-export const DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
+export const DEFAULT_GEMINI_MODEL = AI_DEFAULT_MODELS.gemini;
 
 // ─── URL Resolution ──────────────────────────────────
 
