@@ -128,6 +128,12 @@ function ChatTab() {
 interface ProviderForm {
   name: string; type: AIProviderType; apiKey: string; model: string; baseUrl: string; enabled: boolean; isDefault: boolean;
 }
+const baseUrlHints: Record<AIProviderType, { help: string; example: string }> = {
+  openai: { help: "The /chat/completions path is appended automatically. A full endpoint URL ending in /chat/completions also works.", example: "https://your-gateway.example.com/v1" },
+  claude: { help: "The /v1/messages path is appended automatically. A full endpoint URL ending in /messages also works.", example: "https://your-proxy.example.com" },
+  gemini: { help: "The /v1beta/models/{model}:generateContent path is appended automatically. A full :generateContent URL also works.", example: "https://your-proxy.example.com" },
+  custom: { help: "Enter the full endpoint URL of the OpenAI-compatible API. It is called as-is.", example: "http://localhost:11434/v1/chat/completions" },
+};
 const initialForm: ProviderForm = { name: "", type: "openai", apiKey: "", model: "", baseUrl: "", enabled: true, isDefault: false };
 
 function ProvidersTab() {
@@ -152,6 +158,7 @@ function ProvidersTab() {
   const save = async () => {
     if (!form.name.trim()) { setFormError(t("Name is required.")); return; }
     if (!editingId && !form.apiKey.trim()) { setFormError(t("API key is required.")); return; }
+    if (form.type === "custom" && !form.baseUrl.trim()) { setFormError(t("Base URL is required for a custom provider.")); return; }
     if (form.baseUrl) { try { if (!["http:", "https:"].includes(new URL(form.baseUrl).protocol)) throw new Error(); } catch { setFormError(t("Enter an HTTP or HTTPS URL.")); return; } }
     setSaving(true); setFormError("");
     const body = { name: form.name.trim(), type: form.type, model: form.model || undefined, baseUrl: form.baseUrl || undefined, enabled: form.enabled, isDefault: form.isDefault, ...(form.apiKey ? { apiKey: form.apiKey } : {}) };
@@ -189,7 +196,7 @@ function ProvidersTab() {
         <FormField label={t("ai.selectType")}><Select selectedOption={types.find(type => type.value === form.type) ?? types[0]} options={types} onChange={({ detail }) => setForm(previous => ({ ...previous, type: detail.selectedOption.value as AIProviderType }))} /></FormField>
         <FormField label={t("ai.apiKey")} description={editingId ? t("Leave blank to keep the existing credential.") : undefined}><Input type="password" value={form.apiKey} onChange={({ detail }) => setForm(previous => ({ ...previous, apiKey: detail.value }))} /></FormField>
         <FormField label={t("ai.model")}><Input value={form.model} onChange={({ detail }) => setForm(previous => ({ ...previous, model: detail.value }))} /></FormField>
-        <FormField label={t("ai.baseUrl")}><Input value={form.baseUrl} onChange={({ detail }) => setForm(previous => ({ ...previous, baseUrl: detail.value }))} /></FormField>
+        <FormField label={t("ai.baseUrl")} description={t(baseUrlHints[form.type].help)} constraintText={<>{form.type !== "custom" && <>{t("Leave empty to use the official endpoint.")} </>}{t("Example:")} <code>{baseUrlHints[form.type].example}</code></>}><Input placeholder={baseUrlHints[form.type].example} value={form.baseUrl} onChange={({ detail }) => setForm(previous => ({ ...previous, baseUrl: detail.value }))} /></FormField>
         <Toggle checked={form.enabled} onChange={({ detail }) => setForm(previous => ({ ...previous, enabled: detail.checked }))}>{t("common.enabled")}</Toggle>
         <Toggle checked={form.isDefault} onChange={({ detail }) => setForm(previous => ({ ...previous, isDefault: detail.checked }))}>{t("ai.isDefault")}</Toggle>
       </SpaceBetween></Form>

@@ -3,6 +3,10 @@
  * Supports: OpenAI (GPT), Google Gemini, Anthropic Claude, Custom API
  */
 
+import { resolveProviderUrl, DEFAULT_GEMINI_MODEL } from "./provider-url.js";
+
+export { resolveProviderUrl, redactUrl } from "./provider-url.js";
+
 // ─── Types ───────────────────────────────────────────
 
 export type AIProviderType = "openai" | "gemini" | "claude" | "custom";
@@ -40,6 +44,22 @@ interface AIResponse {
   text: string;
 }
 
+interface OpenAIResponseBody {
+  choices?: { message?: { content?: string } }[];
+  text?: string;
+  response?: string;
+}
+
+interface ClaudeResponseBody {
+  content?: { text?: string }[];
+}
+
+const URGENCIES: readonly RcaResult["urgency"][] = ["critical", "high", "medium", "low"];
+
+export function getProviderEndpoint(config: AIProviderConfig): string {
+  return resolveProviderUrl(config.type, config.baseUrl, config.type === "gemini" ? config.model || DEFAULT_GEMINI_MODEL : config.model);
+}
+
 // ─── Provider Implementations ────────────────────────
 
 function providerFetch(config: AIProviderConfig, url: string, options: RequestInit) {
@@ -48,19 +68,18 @@ function providerFetch(config: AIProviderConfig, url: string, options: RequestIn
 
 async function callOpenAI(config: AIProviderConfig, messages: ChatMessage[]): Promise<AIResponse> {
   const model = config.model || "gpt-4o";
-  const url = config.baseUrl || "https://api.openai.com/v1/chat/completions";
-  const res = await providerFetch(config, url, {
+  const res = await providerFetch(config, resolveProviderUrl("openai", config.baseUrl, model), {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
     body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 4096 }),
   });
   if (!res.ok) throw new Error(`OpenAI API error: ${res.status} ${await res.text()}`);
-  const data = (await res.json()) as any;
+  const data = (await res.json()) as OpenAIResponseBody;
   return { text: data.choices?.[0]?.message?.content || "" };
 }
 
 async function callGemini(config: AIProviderConfig, messages: ChatMessage[]): Promise<AIResponse> {
-  const model = config.model || "gemini-2.0-flash";
+  const model = config.model || DEFAULT_GEMINI_MODEL;
   const systemMsg = messages.find((m) => m.role === "system");
   const userMsgs = messages.filter((m) => m.role !== "system");
   const contents = userMsgs.map((m) => ({
@@ -74,7 +93,7 @@ async function callGemini(config: AIProviderConfig, messages: ChatMessage[]): Pr
   if (systemMsg) body.systemInstruction = { parts: [{ text: systemMsg.content }] };
 
   const res = await providerFetch(config,
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    resolveProviderUrl("gemini", config.baseUrl, model),
     { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": config.apiKey }, body: JSON.stringify(body) },
   );
   if (!res.ok) throw new Error(`Gemini API error: ${res.status} ${await res.text()}`);
@@ -92,10 +111,10 @@ async function callClaude(config: AIProviderConfig, messages: ChatMessage[]): Pr
   const model = config.model || "claude-sonnet-4-20250514";
   const systemMsg = messages.find((m) => m.role === "system");
   const nonSystemMsgs = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: m.content }));
-  const body: any = { model, messages: nonSystemMsgs, max_tokens: 4096, temperature: 0.3 };
+  const body: Record<string, unknown> = { model, messages: nonSystemMsgs, max_tokens: 4096, temperature: 0.3 };
   if (systemMsg) body.system = systemMsg.content;
 
-  const res = await providerFetch(config, "https://api.anthropic.com/v1/messages", {
+  const res = await providerFetch(config, resolveProviderUrl("claude", config.baseUrl, model), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -105,7 +124,7 @@ async function callClaude(config: AIProviderConfig, messages: ChatMessage[]): Pr
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`Claude API error: ${res.status} ${await res.text()}`);
-  const data = (await res.json()) as any;
+  const data = (await res.json()) as ClaudeResponseBody;
   return { text: data.content?.[0]?.text || "" };
 }
 
@@ -120,7 +139,7 @@ async function callCustom(config: AIProviderConfig, messages: ChatMessage[]): Pr
     body: JSON.stringify({ model: config.model || "default", messages, temperature: 0.3, max_tokens: 4096 }),
   });
   if (!res.ok) throw new Error(`Custom API error: ${res.status} ${await res.text()}`);
-  const data = (await res.json()) as any;
+  const data = (await res.json()) as OpenAIResponseBody;
   return { text: data.choices?.[0]?.message?.content || data.text || data.response || "" };
 }
 
@@ -192,7 +211,7 @@ Devices in the same rack or cabled together may share a root cause (power, cooli
       confidence: 50,
       affectedScope: [context.device.name],
       remediation: ["Investigate manually"],
-      urgency: (context.incident.severity as any) || "medium",
+      urgency: URGENCIES.find(level => level === context.incident.severity) ?? "medium",
       summary: text.slice(0, 200),
     });
   }
@@ -261,8 +280,8 @@ Only generate SELECT statements. Never modify data.`,
     try {
       const text = await this.call([{ role: "user", content: "Reply with exactly: OK" }]);
       return { ok: text.includes("OK"), model: this.config.model || "default" };
-    } catch (err: any) {
-      return { ok: false, error: err.message };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
 }

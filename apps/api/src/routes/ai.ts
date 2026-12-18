@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eq, sql } from "drizzle-orm";
 import { incidents, aiProviders } from "@netpulse/shared";
-import { AIEngine } from "@netpulse/ai-engine";
+import { AIEngine, getProviderEndpoint, redactUrl } from "@netpulse/ai-engine";
 import { HttpError, assertDeviceAccess } from "../services/access.js";
 import { getDefaultEngine, executeReadQuery, generateIncidentRca, findMentionedDeviceIds, loadPhysicalContextSafe, AI_DB_SCHEMA } from "../services/ai.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
@@ -148,15 +148,19 @@ Provide concise, actionable answers.`,
     const provider = await app.db.query.aiProviders.findFirst({ where: eq(aiProviders.id, id) });
     if (!provider) return reply.code(404).send({ error: "Provider not found" });
 
-    const engine = new AIEngine({
+    const config = {
       type: provider.type,
       apiKey: provider.apiKey,
       model: provider.model || undefined,
       baseUrl: provider.baseUrl || undefined,
       enabled: true,
-    });
+    };
+    const result = await new AIEngine(config).testConnection();
+    if (result.ok) return result;
 
-    const result = await engine.testConnection();
-    return reply.code(result.ok ? 200 : 502).send(result);
+    const endpoint = redactUrl(getProviderEndpoint(config));
+    const raw = result.error ?? "Provider reply did not contain the expected OK";
+    const message = provider.apiKey.length >= 6 ? raw.split(provider.apiKey).join("***") : raw;
+    return reply.code(502).send({ ...result, error: `${message} (endpoint: ${endpoint})`, endpoint });
   });
 }
