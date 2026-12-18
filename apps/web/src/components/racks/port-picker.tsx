@@ -14,11 +14,12 @@ interface PortPickerProps {
   value: string | null;
   onChange: (portId: string | null) => void;
   excludePortId?: string;
+  excludeDeviceId?: string;
   errorText?: string;
   label?: string;
 }
 
-export function PortPicker({ value, onChange, excludePortId, errorText, label }: PortPickerProps) {
+export function PortPicker({ value, onChange, excludePortId, excludeDeviceId, errorText, label }: PortPickerProps) {
   const { t } = useI18n();
   const [target, setTarget] = useState<SelectProps.Option | null>(null);
   const devices = useApi<PaginatedResponse<Device>>("/api/devices", { limit: 200 });
@@ -29,18 +30,18 @@ export function PortPicker({ value, onChange, excludePortId, errorText, label }:
   const ports = useApi<{ data: DevicePortRow[] }>(targetPath);
 
   const targetOptions = useMemo<SelectProps.Options>(() => [
-    { label: t("Devices"), options: (devices.data?.data ?? []).map(device => ({ value: `device:${device.id}`, label: device.name, description: device.ip })) },
+    { label: t("Devices"), options: (devices.data?.data ?? []).filter(device => device.id !== excludeDeviceId).map(device => ({ value: `device:${device.id}`, label: device.name, description: device.ip })) },
     { label: t("Patch panels"), options: (panels.data?.data ?? []).map(panel => ({ value: `panel:${panel.id}`, label: panel.label ?? t("Patch panel"), description: `${panel.rackName} · U${panel.startUnit}` })) },
-  ].filter(group => group.options.length > 0), [devices.data, panels.data, t]);
+  ].filter(group => group.options.length > 0), [devices.data, panels.data, excludeDeviceId, t]);
 
   const portOptions = useMemo<SelectProps.Option[]>(() => (ports.data?.data ?? [])
-    .filter(port => port.id !== excludePortId)
+    .filter(port => port.id !== excludePortId && (!excludeDeviceId || port.deviceId !== excludeDeviceId))
     .map(port => ({
       value: port.id,
       label: port.side ? `${port.name} (${t(port.side === "front" ? "Front" : "Rear")})` : port.name,
       description: port.cable?.status === "confirmed" ? t("In use") : port.label ?? undefined,
       disabled: port.cable?.status === "confirmed",
-    })), [ports.data, excludePortId, t]);
+    })), [ports.data, excludePortId, excludeDeviceId, t]);
   const selectedPort = portOptions.find(option => option.value === value) ?? null;
 
   return (
