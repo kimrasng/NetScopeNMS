@@ -1,3 +1,4 @@
+import { auditLogKo } from "./messages/audit-log";
 import { suggestionVerificationKo } from "./messages/suggestion-verification";
 import { topologyPhysicalKo } from "./messages/topology-physical";
 import { rackImportKo } from "./messages/rack-import";
@@ -249,3 +250,4 @@ Object.assign(consoleKo, {
 });
 
 Object.assign(consoleKo, suggestionVerificationKo);
+Object.assign(consoleKo, auditLogKo);
