@@ -2,7 +2,8 @@
 
 This isolated Compose project runs NetPulse, TimescaleDB, Redis, five switch
 profiles (Cisco, Juniper, Arista, HPE Aruba, Huawei), and two Linux server
-profiles (Ubuntu, Rocky). Devices exchange real UDP SNMP v1/v2c/v3, ICMP,
+profiles (Ubuntu, Rocky), plus an optional `cabling` profile of three LLDP
+switches. Devices exchange real UDP SNMP v1/v2c/v3, ICMP,
 and SSH traffic. MIBs and configuration text are synthetic fixtures; the
 containers do not run licensed vendor network operating systems.
 
@@ -60,6 +61,47 @@ The multi-vendor harness recreates only its tagged fixtures. It leaves them
 registered with polling disabled after validation. To watch them continuously,
 enable polling in the Devices page. Simulator SSH keys regenerate on restart;
 rerun the multi-vendor harness to register fresh pinned credentials.
+
+## Cabling scenario (LLDP cable suggestions)
+
+Compose profile `cabling` adds three extra switches that are not started by a
+plain `up`: `cabling-a` (`172.28.240.21`), `cabling-b` (`.22`), `cabling-c`
+(`.23`). They report LLDP neighbors over real SNMP and let the harness verify
+`POST /api/cables/suggestions/generate` end to end. Start only what it needs
+(on an empty database, then run the fixture initializer once as above):
+
+```powershell
+docker compose -f docker-compose.qa.yml --profile cabling up -d --wait --no-build postgres redis api cabling-a cabling-b cabling-c
+docker compose -f docker-compose.qa.yml exec -T api node scripts/integration-test.mjs
+docker compose -f docker-compose.qa.yml exec -T api node --import tsx scripts/qa/cabling-test.mjs
+docker compose -f docker-compose.qa.yml --profile cabling down -v
+```
+
+The harness writes `/qa/cabling-results.json` and exits non-zero on failure. It
+recreates only devices tagged `qa-cabling`, so it can be rerun on a populated
+lab (it logs in as the fixture administrator, not from `state.json`). It
+registers the devices, polls them once, imports interfaces as ports, runs LLDP
+discovery, generates suggestions, then approves one, rejects one and
+regenerates to prove no duplicates, no conflicts and no re-suggestion.
+The `QA lab cabling` CI job runs the same steps (not required).
+
+The simulator selects the LLDP behavior with environment variables. Without
+`QA_LLDP_MODE` the original fixture is unchanged (interfaces 5/9, one neighbor).
+
+| Variable | Meaning |
+| --- | --- |
+| `QA_LLDP_MODE=local-table` | Serves `lldpLocPortTable`; LLDP port numbers are 1-based interface positions (different from ifIndex) and the table names equal ifDescr. Discovery reads the name directly (`lldp`). |
+| `QA_LLDP_MODE=no-local-same-index` | No local table; LLDP port number equals the real ifIndex, so NetPulse infers the right port (`lldp_inferred`, edge `local_port_inferred`). |
+| `QA_LLDP_MODE=no-local-different-index` | No local table; port number is ifIndex + `QA_LLDP_PORT_OFFSET` (default 1). Inference picks another interface (flagged `lldp_inferred`) or nothing (`local_port_unknown`). |
+| `QA_INTERFACES` | JSON `[{ifIndex, name}]` replacing the default interface table. |
+| `QA_LLDP_NEIGHBORS` | JSON `[{interfaceName, remotePortId, neighborName, neighborIp}]`; `localPortNum` may be given to override the mode's numbering. Also feeds the ARP table. |
+| `QA_DEVICE_NAME` | Overrides the SNMP sysName. |
+
+Lab truth and expected outcome: A:Gi0/1-B:Eth1 (reported by both ends, one
+`lldp` suggestion), A:Gi0/3-C:Eth2 (`lldp`), B:Eth2-C:Eth1 (`lldp_inferred`),
+C reporting shifted port 4 for its real Ethernet3 (an `lldp_inferred`
+suggestion on the wrong port C:Eth4, which is why inferred suggestions need
+review) and C reporting port 99 (`local_port_unknown`, no suggestion).
 
 ## Actual container interruption
 

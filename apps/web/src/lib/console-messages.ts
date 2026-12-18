@@ -1,4 +1,5 @@
 import { suggestionVerificationKo } from "./messages/suggestion-verification";
+import { deviceDetailKo } from "./messages/device-detail";
 import { topologyPhysicalKo } from "./messages/topology-physical";
 import { rackImportKo } from "./messages/rack-import";
 import { cablingUxKo } from "./messages/cabling-ux";
@@ -251,3 +252,4 @@ Object.assign(consoleKo, {
 
 Object.assign(consoleKo, suggestionVerificationKo);
 Object.assign(consoleKo, cablingUxKo);
+Object.assign(consoleKo, deviceDetailKo);
