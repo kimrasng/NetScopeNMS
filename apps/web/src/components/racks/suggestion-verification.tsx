@@ -16,7 +16,7 @@ import { useApi } from "@/hooks/use-api";
 import { apiPost } from "@/lib/api";
 import { formatDateTime } from "@/lib/date-format";
 import { useI18n } from "@/lib/i18n";
-import { canImportPorts, formatCount, isPeerRestricted, isShowingLatest, lldpSeesText, reasonLabelKey, verificationTitleKey } from "@/lib/suggestion-runs";
+import { canImportPorts, confirmedCableText, formatCount, isPeerRestricted, isShowingLatest, lldpSeesText, reasonLabelKey, unmatchedReasonKey, verificationTitleKey } from "@/lib/suggestion-runs";
 import type { PaginatedResponse, SuggestionResult, SuggestionRun, SuggestionRunDetail, SuggestionRunIssue } from "@/lib/types";
 
 interface SuggestionVerificationProps {
@@ -101,6 +101,7 @@ export function SuggestionVerification({ manage, selectedId, onSelectedChange, o
         </SpaceBetween>
       </Container>
       <Table
+        wrapLines
         loading={loading}
         items={run?.conflicts ?? []}
         trackBy="edgeId"
@@ -108,11 +109,12 @@ export function SuggestionVerification({ manage, selectedId, onSelectedChange, o
         empty={<Box textAlign="center" padding="l">{t("No conflicts")}</Box>}
         columnDefinitions={[
           { id: "lldp", header: t("LLDP sees"), cell: issue => <SpaceBetween direction="horizontal" size="xs"><span>{lldpSeesText(issue)}</span>{issue.inferred && <Badge color="severity-medium">{t("Inferred")}</Badge>}</SpaceBetween> },
-          { id: "cable", header: t("Confirmed cable"), cell: issue => isPeerRestricted(issue) ? <Box color="text-status-inactive">{t("Restricted")}</Box> : issue.conflictingPeer },
-          { id: "reason", header: t("Reason"), cell: issue => t(reasonLabelKey(issue.reason)) },
+          { id: "cable", header: t("Confirmed cable"), cell: issue => isPeerRestricted(issue) ? <Box color="text-status-inactive">{t("Restricted")}</Box> : confirmedCableText(issue, t("via")) },
+          { id: "reason", header: t("Reason"), minWidth: 280, cell: issue => t(reasonLabelKey(issue.reason)) },
         ]}
       />
       <Table
+        wrapLines
         loading={loading}
         items={run?.unmatched ?? []}
         trackBy="edgeId"
@@ -121,7 +123,7 @@ export function SuggestionVerification({ manage, selectedId, onSelectedChange, o
         columnDefinitions={[
           { id: "device", header: t("Device"), cell: issue => `${issue.sourceDeviceName ?? "—"} ↔ ${issue.targetDeviceName ?? "—"}` },
           { id: "port", header: t("Port"), cell: issue => <SpaceBetween direction="horizontal" size="xs"><span>{`${issue.localPort ?? "—"} ↔ ${issue.remotePort ?? "—"}`}</span>{issue.inferred && <Badge color="severity-medium">{t("Inferred")}</Badge>}</SpaceBetween> },
-          { id: "reason", header: t("Reason"), cell: issue => t(reasonLabelKey(issue.reason)) },
+          { id: "reason", header: t("Reason"), minWidth: 280, cell: issue => t(unmatchedReasonKey(issue)) },
           { id: "actions", header: t("common.actions"), cell: issue => manage && canImportPorts(issue.reason) ? <Button variant="inline-link" loading={importing === issue.edgeId} disabled={importing !== null} onClick={() => void importPorts(issue)}>{t("Import interfaces as ports")}</Button> : "—" },
         ]}
       />
