@@ -1,3 +1,4 @@
+import { lldpVerificationKo } from "./messages/lldp-verification";
 import { auditLogKo } from "./messages/audit-log";
 import { aiProviderKo } from "./messages/ai-provider";
 import { suggestionVerificationKo } from "./messages/suggestion-verification";
@@ -252,6 +253,7 @@ Object.assign(consoleKo, {
 });
 
 Object.assign(consoleKo, suggestionVerificationKo);
+Object.assign(consoleKo, lldpVerificationKo);
 Object.assign(consoleKo, auditLogKo);
 
 Object.assign(consoleKo, aiProviderKo);

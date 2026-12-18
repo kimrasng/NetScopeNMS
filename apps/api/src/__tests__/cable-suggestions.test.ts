@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { normalizePortName, pairKey, portOrNull, planCableSuggestions, selectStaleSuggestions, type SuggestionCable, type SuggestionEdge, type SuggestionPort } from "../services/cable-suggestions.js";
+import type { TraceNode } from "../services/cable-trace.js";
+import { normalizePortName, pairKey, portOrNull, planCableSuggestions, selectStaleSuggestions, unmatchedDeviceHasNoPorts, type SuggestionCable, type SuggestionEdge, type SuggestionPort } from "../services/cable-suggestions.js";
 
 const ports: SuggestionPort[] = [
   { id: "sw1-gi1", deviceId: "sw1", name: "GigabitEthernet1/0/1", label: null },
@@ -20,6 +21,7 @@ describe("Port name normalization", () => {
     [" Gi 1/0/1 ", "gi1/0/1"],
     ["TenGigabitEthernet1/1", "te1/1"],
     ["Ethernet1/1", "eth1/1"],
+    ["Ethernet5", "eth5"],
     ["ge-0/0/1", "ge-0/0/1"],
   ])("normalizes %s", (input, expected) => expect(normalizePortName(input)).toBe(expected));
 });
@@ -58,7 +60,7 @@ describe("Cable suggestion planning", () => {
 
   it("reports edges whose ports are not registered", () => {
     const result = plan([edge("e1", "sw1", "Gi1/0/9", "srv1", "eth0")]);
-    expect(result.unmatched).toEqual([{ edgeId: "e1", reason: "port_not_found", inferred: false }]);
+    expect(result.unmatched).toEqual([{ edgeId: "e1", reason: "port_not_found", inferred: false, unmatchedSide: "local" }]);
   });
 
   it("reports fresh edges without a local port and counts them", () => {
@@ -101,7 +103,16 @@ describe("Cable suggestion planning", () => {
 
   it("reports unresolved inferred local ports separately", () => {
     const result = plan([edge("e1", "sw1", "Gi1/0/9", "srv1", "eth0", { localPortInferred: true })]);
-    expect(result.unmatched).toEqual([{ edgeId: "e1", reason: "inferred_port_unresolved", inferred: true }]);
+    expect(result.unmatched).toEqual([{ edgeId: "e1", reason: "inferred_port_unresolved", inferred: true, unmatchedSide: "local" }]);
+  });
+
+  it("flags unmatched devices that have no registered ports", () => {
+    const edge = { sourceDeviceId: "sw1", targetDeviceId: "srv1" };
+    expect(unmatchedDeviceHasNoPorts(edge, "local", new Set(["srv1"]))).toBe(true);
+    expect(unmatchedDeviceHasNoPorts(edge, "local", new Set(["sw1"]))).toBe(false);
+    expect(unmatchedDeviceHasNoPorts(edge, "remote", new Set(["sw1"]))).toBe(true);
+    expect(unmatchedDeviceHasNoPorts(edge, "both", new Set(["sw1"]))).toBe(true);
+    expect(unmatchedDeviceHasNoPorts(edge, undefined, new Set())).toBe(false);
   });
 
   it("normalizes blank ports to null for issues", () => {
@@ -142,5 +153,73 @@ describe("Cable suggestion planning", () => {
       expect(result.suggestions).toEqual([]);
       expect(result.supportedPairs.has(pairKey("sw1-gi1", "srv1-eth0"))).toBe(true);
     });
+  });
+});
+
+describe("Confirmed paths through patch panels", () => {
+  const node = (id: string, deviceId: string | null, name: string, pairedPortId: string | null = null): TraceNode => ({ id, deviceId, rackUnitId: deviceId ? null : "pp", name, pairedPortId });
+  const linuxPorts: SuggestionPort[] = [
+    { id: "ubu-ens5", deviceId: "ubu", name: "ens5", label: null },
+    { id: "rocky-eth5", deviceId: "rocky", name: "eth5", label: null },
+    { id: "rocky-eth6", deviceId: "rocky", name: "eth6", label: null },
+    { id: "other-eth0", deviceId: "other", name: "eth0", label: null },
+  ];
+  const traceNodes = [
+    node("ubu-ens5", "ubu", "ens5"), node("rocky-eth5", "rocky", "eth5"), node("rocky-eth6", "rocky", "eth6"), node("other-eth0", "other", "eth0"),
+    node("pp-1F", null, "1F", "pp-1R"), node("pp-1R", null, "1R", "pp-1F"),
+  ];
+  const run = (edges: SuggestionEdge[], cables: SuggestionCable[]) => planCableSuggestions(edges, linuxPorts, cables, { now: NOW, maxAgeDays: 7, trace: { ports: traceNodes, cables: cables.filter(cable => cable.status === "confirmed") } });
+  const confirmed = (id: string, a: string, b: string): SuggestionCable => ({ id, portAId: a, portBId: b, status: "confirmed" });
+  const panelCables = [confirmed("c1", "ubu-ens5", "pp-1F"), confirmed("c2", "pp-1R", "rocky-eth5")];
+  const lldp = (remotePort: string, target = "rocky") => edge("e1", "ubu", "ens5", target, remotePort);
+
+  it("confirms an LLDP link whose confirmed path crosses a patch panel", () => {
+    const result = run([lldp("Ethernet5")], panelCables);
+    expect(result.conflicts).toEqual([]);
+    expect(result.suggestions).toEqual([]);
+    expect(result.confirmedViaPanel).toEqual(["e1"]);
+  });
+
+  it("handles the symmetric case where the remote side holds the cable", () => {
+    const result = run([edge("e1", "rocky", "eth5", "ubu", "ens5")], panelCables);
+    expect(result.conflicts).toEqual([]);
+    expect(result.confirmedViaPanel).toEqual(["e1"]);
+  });
+
+  it("does not match ens5 with eth5", () => {
+    const result = run([lldp("ens5")], panelCables);
+    expect(result.confirmedViaPanel).toEqual([]);
+    expect(result.conflicts).toEqual([expect.objectContaining({ reason: "confirmed_path_port_mismatch", peerPortId: "rocky-eth5" })]);
+  });
+
+  it("reports a soft mismatch when the path ends at another port of the neighbor", () => {
+    const result = run([lldp("eth6")], panelCables);
+    expect(result.confirmedViaPanel).toEqual([]);
+    expect(result.suggestions).toEqual([]);
+    expect(result.conflicts).toEqual([expect.objectContaining({ edgeId: "e1", reason: "confirmed_path_port_mismatch", peerPortId: "rocky-eth5", viaPortIds: ["pp-1F", "pp-1R"] })]);
+  });
+
+  it("reports a soft mismatch instead of unmatched when the neighbor port is unregistered but the path reaches the neighbor", () => {
+    const result = run([lldp("Port 99")], panelCables);
+    expect(result.unmatched).toEqual([]);
+    expect(result.conflicts).toEqual([expect.objectContaining({ reason: "confirmed_path_port_mismatch", portAId: "ubu-ens5", peerPortId: "rocky-eth5" })]);
+  });
+
+  it("keeps a conflict naming the far end when the path ends at another device", () => {
+    const cables = [confirmed("c1", "ubu-ens5", "pp-1F"), confirmed("c2", "pp-1R", "other-eth0")];
+    const result = run([lldp("eth5")], cables);
+    expect(result.conflicts).toEqual([expect.objectContaining({ reason: "port_in_use", conflictingCableId: "c1", peerPortId: "other-eth0", viaPortIds: ["pp-1F", "pp-1R"] })]);
+  });
+
+  it("keeps a conflict when the path is incomplete", () => {
+    const result = run([lldp("eth5")], [confirmed("c1", "ubu-ens5", "pp-1F")]);
+    expect(result.conflicts).toEqual([expect.objectContaining({ reason: "port_in_use", peerPortId: "pp-1R" })]);
+  });
+
+  it("records which side is unregistered", () => {
+    const missing = (e: SuggestionEdge) => planCableSuggestions([e], linuxPorts, [], { now: NOW }).unmatched[0]?.unmatchedSide;
+    expect(missing(edge("e1", "ubu", "ens9", "rocky", "eth5"))).toBe("local");
+    expect(missing(edge("e1", "ubu", "ens5", "rocky", "eth9"))).toBe("remote");
+    expect(missing(edge("e1", "ubu", "ens9", "rocky", "eth9"))).toBe("both");
   });
 });

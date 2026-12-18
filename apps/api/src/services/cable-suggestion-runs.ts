@@ -9,7 +9,7 @@ function maskConflictPeer(issue: SuggestionRunIssue, allowed: Set<string>): Sugg
   const peerDeviceId = issue.conflictingPeerDeviceId;
   if (peerDeviceId === null) return issue;
   if (peerDeviceId !== undefined && allowed.has(peerDeviceId)) return issue;
-  const { conflictingCableId: _cable, conflictingPeerDeviceId: _peer, ...rest } = issue;
+  const { conflictingCableId: _cable, conflictingPeerDeviceId: _peer, conflictingVia: _via, ...rest } = issue;
   return { ...rest, conflictingPeer: null, conflictingPeerRestricted: true };
 }
 

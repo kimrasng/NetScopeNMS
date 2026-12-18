@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canImportPorts, formatCount, isInferredSource, isPeerRestricted, isShowingLatest, lldpSeesText, reasonLabelKey, verificationTitleKey } from "../lib/suggestion-runs";
+import { canImportPorts, confirmedCableText, unmatchedReasonKey, formatCount, isInferredSource, isPeerRestricted, isShowingLatest, lldpSeesText, reasonLabelKey, verificationTitleKey } from "../lib/suggestion-runs";
 import type { SuggestionRunIssue } from "../lib/types";
 
 const issue: SuggestionRunIssue = { edgeId: "e", reason: "port_in_use", sourceDeviceId: "a", targetDeviceId: "b", sourceDeviceName: "sw1", targetDeviceName: null, localPort: "Gi1/0/1", remotePort: "eth0", inferred: false };
@@ -18,6 +18,28 @@ describe("suggestion run helpers", () => {
   it("detects inferred sources", () => {
     expect(isInferredSource("lldp_inferred")).toBe(true);
     expect(isInferredSource("lldp")).toBe(false);
+  });
+});
+
+describe("patch panel verification helpers", () => {
+  it("labels the soft mismatch reason", () => {
+    expect(reasonLabelKey("confirmed_path_port_mismatch")).toMatch(/confirmed cable path/);
+    expect(canImportPorts("confirmed_path_port_mismatch")).toBe(false);
+  });
+  it("shows the panels the confirmed path passes through", () => {
+    expect(confirmedCableText({ conflictingPeer: "QA-Rocky · eth5", conflictingVia: ["PP-C1-01"] }, "via")).toBe("QA-Rocky · eth5 via PP-C1-01");
+    expect(confirmedCableText({ conflictingPeer: "sw2 · Gi1" }, "via")).toBe("sw2 · Gi1");
+  });
+  it("says which side is unregistered", () => {
+    expect(unmatchedReasonKey({ reason: "port_not_found", unmatchedSide: "remote" })).toBe("The remote port is not registered on the device.");
+    expect(unmatchedReasonKey({ reason: "port_not_found", unmatchedSide: "both" })).toMatch(/Neither/);
+    expect(unmatchedReasonKey({ reason: "port_not_found" })).toBe("The port is not registered on the device.");
+    expect(unmatchedReasonKey({ reason: "same_port", unmatchedSide: "local" })).toBe("Both ends resolve to the same port.");
+  });
+  it("explains devices without any registered ports", () => {
+    expect(unmatchedReasonKey({ reason: "inferred_port_unresolved", unmatchedSide: "local", deviceHasNoPorts: true })).toMatch(/no registered ports/);
+    expect(unmatchedReasonKey({ reason: "port_not_found", unmatchedSide: "remote", deviceHasNoPorts: true })).toMatch(/no registered ports/);
+    expect(unmatchedReasonKey({ reason: "same_port", deviceHasNoPorts: true })).toBe("Both ends resolve to the same port.");
   });
 });
 
