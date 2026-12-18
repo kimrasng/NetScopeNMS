@@ -391,6 +391,8 @@ The API, migration/seed tools and web configuration load root `.env` defaults. I
    docker exec netpulse-db pg_dump -Fc -U netpulse netpulse > netpulse-$(date +%F).dump
    ```
 
+   The Docker `pg_dump` may print a warning about a circular foreign-key dependency in the TimescaleDB `continuous_agg` catalog table. This is expected and harmless; restoring such a dump has been verified to work.
+
 2. Run the read-only pre-upgrade check against the database you are about to migrate:
 
    ```bash
@@ -406,6 +408,8 @@ The API, migration/seed tools and web configuration load root `.env` defaults. I
    # or, in an already running API container built from this version:
    docker compose exec api yarn -s db:check-upgrade
    ```
+
+   `run` starts no database of its own. With `--no-deps`, the `postgres` service must already be running in the same Compose project (`docker compose up -d postgres`); otherwise the check fails with `getaddrinfo ENOTFOUND postgres` (exit code `3`). `docker compose build` and `docker compose run` also need `NEXTAUTH_SECRET` (set it in the root `.env`), because the Compose file requires it. Note that `run` creates the project's networks and volumes if they do not exist yet.
 
    The check runs in a read-only transaction and works before and after migration 0008. Exit codes: `0` clean; `1` blocking issues, i.e. [duplicate racks](#duplicate-racks) that make migration 0008 fail; `2` warnings only (overlapping rack units or units taller than their rack, which the database never prevented and which do not block the migration); `3` the check itself failed (for example it could not connect). For each duplicate group the report includes a merge preview: which units would overlap and whether the oldest rack's `total_units` is large enough if you merge the duplicates into it. The summary names the actual reasons, for example `NOT safe to merge as is: 2 overlapping units; keep rack is 10U, needs ≥ 21U` (height is only mentioned when it is insufficient).
 3. Fix what the check reports (see [Duplicate racks](#duplicate-racks) and [Overlaps and oversized units inside one rack](#overlaps-and-oversized-units-inside-one-rack)), then run `yarn db:migrate` and re-run the check if you want confirmation. The API container runs `yarn db:migrate` itself on start.
@@ -433,11 +437,27 @@ ALTER DATABASE netpulse RENAME TO netpulse_failed;
 ALTER DATABASE netpulse_restored RENAME TO netpulse;
 ```
 
-Renaming requires that nobody is connected to either database (stop the API and workers first).
+Renaming requires that nobody is connected to either database (stop the API and workers first), and the statements must not run in a session connected to a database being renamed. Connect to the `postgres` maintenance database instead (`-d postgres`):
+
+```bash
+docker exec -i netpulse-db psql -U netpulse -d postgres <<'SQL'
+ALTER DATABASE netpulse RENAME TO netpulse_failed;
+ALTER DATABASE netpulse_restored RENAME TO netpulse;
+SQL
+```
+
+With a host `psql`, use the same `-d postgres` against your server instead of `docker exec`.
 
 ### Duplicate racks
 
-Migration 0008 makes rack names unique per site and room. It first normalizes a blank site or room (empty or whitespace only) to `NULL`, then checks for duplicates, so `('A', NULL)` and `('A', '')` count as duplicates. Older versions already rejected exact duplicates when both site and room were set, so duplicates normally only exist where site or room was empty or blank. If your database already has duplicates, the migration stops with `Duplicate racks must be renamed or merged before upgrading: …` and changes nothing. List them with (after trimming, as the migration does):
+Migration 0008 makes rack names unique per site and room. It first normalizes a blank site or room (empty or whitespace only) to `NULL`, then checks for duplicates, so `('A', NULL)` and `('A', '')` count as duplicates. Older versions already rejected exact duplicates when both site and room were set, so duplicates normally only exist where site or room was empty or blank. If your database already has duplicates, the migration stops with `Duplicate racks must be renamed or merged before upgrading: …` and changes nothing. The SQL below runs against the database you are upgrading (`netpulse`). With the Docker deployment, pipe it into `psql` in the database container, or open an interactive session:
+
+```bash
+docker exec -i netpulse-db psql -U netpulse -d netpulse < fix.sql   # run a file
+docker exec -it netpulse-db psql -U netpulse -d netpulse            # interactive
+```
+
+`-i` is required when piping SQL into `docker exec`: without it the SQL is never delivered, nothing happens and no error is shown. Use `-it` for an interactive session. List the duplicates with (after trimming, as the migration does):
 
 ```sql
 SELECT NULLIF(btrim(site), '') AS site, NULLIF(btrim(room), '') AS room, name, count(*)
@@ -486,7 +506,7 @@ Rerun `yarn db:migrate` afterwards.
 
 ### Overlaps and oversized units inside one rack
 
-These are warnings (exit code `2`) and never block the migration, but they are worth fixing. For an overlap, find the units in the rack named in the report (it prints both unit ids and positions) and move one to a free position, or delete a stale unit:
+These are warnings (exit code `2`) and never block the migration, but they are worth fixing. Run the SQL below as described under [Duplicate racks](#duplicate-racks) (`docker exec -i netpulse-db psql -U netpulse -d netpulse`). For an overlap, find the units in the rack named in the report (it prints both unit ids and positions) and move one to a free position, or delete a stale unit:
 
 ```sql
 SELECT id, label, face, start_unit, height_units, start_unit + height_units - 1 AS end_unit
