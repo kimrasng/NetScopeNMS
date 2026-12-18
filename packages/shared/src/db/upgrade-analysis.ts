@@ -213,6 +213,14 @@ function unitText(unit: UnitRef): string {
   return `${unit.id} "${what}" ${unit.face} U${unit.startUnit}-${unit.endUnit}`;
 }
 
+export function summarizeMerge(preview: MergePreview): string {
+  if (preview.safe) return "safe to merge";
+  const reasons: string[] = [];
+  if (preview.overlaps.length > 0) reasons.push(`${preview.overlaps.length} overlapping unit${preview.overlaps.length === 1 ? "" : "s"}`);
+  if (preview.requiredTotalUnits > preview.keepTotalUnits) reasons.push(`keep rack is ${preview.keepTotalUnits}U, needs \u2265 ${preview.requiredTotalUnits}U`);
+  return `NOT safe to merge as is: ${reasons.join("; ")}`;
+}
+
 export function formatReport(report: UpgradeReport): string {
   const lines: string[] = [];
   lines.push(`Migration 0008 applied: ${report.migration0008Applied ? "yes" : "no"}`);
@@ -239,7 +247,7 @@ export function formatReport(report: UpgradeReport): string {
     lines.push("Merge preview (units of duplicates moved into the oldest rack):");
     for (const preview of report.mergePreviews) {
       lines.push(`  ${preview.site ?? "(no site)"} / ${preview.room ?? "(no room)"} / ${preview.name}: keep ${preview.keepRackId} (${preview.keepTotalUnits}U) <- ${preview.removeRackIds.join(", ")}`);
-      lines.push(`    ${preview.safe ? "safe to merge" : "NOT safe to merge as is"}; needs at least ${preview.requiredTotalUnits}U`);
+      lines.push(`    ${summarizeMerge(preview)}`);
       for (const item of preview.overlaps) lines.push(`    overlap: ${unitText(item.keep)} (rack ${item.keep.rackId}) vs ${unitText(item.moved)} (rack ${item.moved.rackId})`);
       for (const item of preview.overflows) lines.push(`    too tall for ${item.keepTotalUnits}U: ${unitText(item.unit)} (rack ${item.fromRackId})`);
     }

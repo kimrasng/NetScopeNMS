@@ -377,20 +377,67 @@ The API, migration/seed tools and web configuration load root `.env` defaults. I
 
 ### Upgrading an existing installation
 
-1. Back up the database first, for example `pg_dump -Fc "$DATABASE_URL" -f netpulse-$(date +%F).dump`.
-2. Run the read-only pre-upgrade check against the database you are about to migrate (`DATABASE_URL` is read from the environment or root `.env`):
+`yarn db:migrate` and `yarn -s db:check-upgrade` read `DATABASE_URL` from the environment first, then from the root `.env`; if neither sets it, they fall back to `postgresql://netpulse:netpulse@localhost:5432/netpulse`. Check which database they will touch before you run them.
+
+1. Back up the database first. With `pg_dump` on the host:
+
+   ```bash
+   pg_dump -Fc "$DATABASE_URL" -f netpulse-$(date +%F).dump
+   ```
+
+   If the host has no `pg_dump` (Docker deployment), dump from inside the database container of `docker-compose.yml`:
+
+   ```bash
+   docker exec netpulse-db pg_dump -Fc -U netpulse netpulse > netpulse-$(date +%F).dump
+   ```
+
+2. Run the read-only pre-upgrade check against the database you are about to migrate:
 
    ```bash
    yarn -s db:check-upgrade          # human-readable report
    yarn -s db:check-upgrade --json   # machine-readable report
    ```
 
-   The check runs in a read-only transaction and works before and after migration 0008. Exit codes: `0` clean; `1` blocking issues, i.e. [duplicate racks](#duplicate-racks) that make migration 0008 fail; `2` warnings only (overlapping rack units or units taller than their rack, which the database never prevented and which do not block the migration); `3` the check itself failed (for example it could not connect). For each duplicate group the report includes a merge preview: which units would overlap and whether the oldest rack's `total_units` is large enough if you merge the duplicates into it.
-3. Fix what the check reports, then run `yarn db:migrate` and re-run the check if you want confirmation.
+   Without yarn on the host (container-only deployment), run it in the API image, which contains the repository scripts, `yarn` and `tsx`. The image must be built from a version that includes the check, so rebuild first. The Compose file sets `DATABASE_URL` for the `api` service (the root `.env` is not copied into the image):
+
+   ```bash
+   docker compose build api
+   docker compose run --rm --no-deps api yarn -s db:check-upgrade
+   # or, in an already running API container built from this version:
+   docker compose exec api yarn -s db:check-upgrade
+   ```
+
+   The check runs in a read-only transaction and works before and after migration 0008. Exit codes: `0` clean; `1` blocking issues, i.e. [duplicate racks](#duplicate-racks) that make migration 0008 fail; `2` warnings only (overlapping rack units or units taller than their rack, which the database never prevented and which do not block the migration); `3` the check itself failed (for example it could not connect). For each duplicate group the report includes a merge preview: which units would overlap and whether the oldest rack's `total_units` is large enough if you merge the duplicates into it. The summary names the actual reasons, for example `NOT safe to merge as is: 2 overlapping units; keep rack is 10U, needs ≥ 21U` (height is only mentioned when it is insufficient).
+3. Fix what the check reports (see [Duplicate racks](#duplicate-racks) and [Overlaps and oversized units inside one rack](#overlaps-and-oversized-units-inside-one-rack)), then run `yarn db:migrate` and re-run the check if you want confirmation. The API container runs `yarn db:migrate` itself on start.
+
+### Restoring a backup
+
+Restore into a new database rather than over the live one, so you can compare and switch back. With a dump from step 1 (`--no-owner` avoids role mismatches):
+
+```bash
+createdb -U netpulse netpulse_restored
+pg_restore --no-owner -d netpulse_restored netpulse-2026-01-01.dump
+```
+
+Docker variant:
+
+```bash
+docker exec netpulse-db createdb -U netpulse netpulse_restored
+docker exec -i netpulse-db pg_restore --no-owner -U netpulse -d netpulse_restored < netpulse-2026-01-01.dump
+```
+
+In testing, restoring a dump this way preserved the TimescaleDB hypertables and policies. To switch back, stop the API and either point `DATABASE_URL` at the restored database (for example `postgresql://netpulse:netpulse@postgres:5432/netpulse_restored` in the Compose `api` service) or rename the databases:
+
+```sql
+ALTER DATABASE netpulse RENAME TO netpulse_failed;
+ALTER DATABASE netpulse_restored RENAME TO netpulse;
+```
+
+Renaming requires that nobody is connected to either database (stop the API and workers first).
 
 ### Duplicate racks
 
-Migration 0008 makes rack names unique per site and room. It first normalizes a blank site or room (empty or whitespace only) to `NULL`, then checks for duplicates, so `('A', NULL)` and `('A', '')` count as duplicates. If your database already has duplicates, the migration stops with `Duplicate racks must be renamed or merged before upgrading: …` and changes nothing. List them with (after trimming, as the migration does):
+Migration 0008 makes rack names unique per site and room. It first normalizes a blank site or room (empty or whitespace only) to `NULL`, then checks for duplicates, so `('A', NULL)` and `('A', '')` count as duplicates. Older versions already rejected exact duplicates when both site and room were set, so duplicates normally only exist where site or room was empty or blank. If your database already has duplicates, the migration stops with `Duplicate racks must be renamed or merged before upgrading: …` and changes nothing. List them with (after trimming, as the migration does):
 
 ```sql
 SELECT NULLIF(btrim(site), '') AS site, NULLIF(btrim(room), '') AS room, name, count(*)
@@ -418,7 +465,7 @@ WHERE (a.face = b.face OR a.face = 'both' OR b.face = 'both')
   AND b.start_unit <= a.start_unit + a.height_units - 1;
 ```
 
-If it returns rows, move or resize the conflicting units first. `yarn -s db:check-upgrade` prints this overlap list for every duplicate group as its merge preview. The kept rack must also be tall enough for the units you move into it, so check its `total_units` against the highest unit end (`start_unit + height_units - 1`) among the units of the rack you remove. The preview reports this as "needs at least N U"; the manual query is:
+If it returns rows, move or resize the conflicting units first. `yarn -s db:check-upgrade` prints this overlap list for every duplicate group as its merge preview. The kept rack must also be tall enough for the units you move into it, so check its `total_units` against the highest unit end (`start_unit + height_units - 1`) among the units of the rack you remove. The preview reports this as "keep rack is X U, needs ≥ N U"; the manual query is:
 
 ```sql
 SELECT k.total_units AS keep_total_units,
@@ -436,6 +483,27 @@ DELETE FROM racks WHERE id = '<remove>';
 ```
 
 Rerun `yarn db:migrate` afterwards.
+
+### Overlaps and oversized units inside one rack
+
+These are warnings (exit code `2`) and never block the migration, but they are worth fixing. For an overlap, find the units in the rack named in the report (it prints both unit ids and positions) and move one to a free position, or delete a stale unit:
+
+```sql
+SELECT id, label, face, start_unit, height_units, start_unit + height_units - 1 AS end_unit
+FROM rack_units WHERE rack_id = '<rack id>' ORDER BY start_unit;
+
+UPDATE rack_units SET start_unit = <free U> WHERE id = '<unit id>';
+-- or, for a stale entry:
+DELETE FROM rack_units WHERE id = '<unit id>';
+```
+
+A unit taller than its rack (`start_unit + height_units - 1 > racks.total_units`) can be moved down with the same `UPDATE`, shrunk with `UPDATE rack_units SET height_units = <n> WHERE id = '<unit id>';`, or the rack can be made taller (at most 100):
+
+```sql
+UPDATE racks SET total_units = <required U> WHERE id = '<rack id>';
+```
+
+Re-run `yarn -s db:check-upgrade` until it exits `0`.
 
 ### First-run walkthrough
 

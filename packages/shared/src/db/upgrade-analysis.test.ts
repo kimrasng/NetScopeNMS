@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzeUpgrade, findDuplicates, findHeightOverflows, findOverlaps, formatReport, previewMerges, type RackRow, type UnitRow } from "./upgrade-analysis.js";
+import { analyzeUpgrade, findDuplicates, findHeightOverflows, findOverlaps, formatReport, previewMerges, summarizeMerge, type RackRow, type UnitRow } from "./upgrade-analysis.js";
 
 const rack = (id: string, over: Partial<RackRow> = {}): RackRow => ({ id, name: "A1", site: null, room: null, totalUnits: 42, createdAt: "2026-01-01T00:00:00.000Z", ...over });
 const unit = (id: string, rackId: string, startUnit: number, heightUnits: number, face = "front"): UnitRow => ({ id, rackId, deviceId: null, deviceName: null, label: id, startUnit, heightUnits, face });
@@ -79,6 +79,16 @@ describe("previewMerges", () => {
     expect(preview?.overflows.map(o => o.unit.id)).toEqual(["m2"]);
     expect(preview?.requiredTotalUnits).toBe(21);
     expect(preview?.safe).toBe(false);
+  });
+
+  it("summarizes the actual reasons", () => {
+    const [both] = previewMerges(racks, [unit("k1", "old", 1, 2), unit("m1", "dup", 2, 1), unit("m2", "dup", 20, 2)]);
+    expect(summarizeMerge(both!)).toBe("NOT safe to merge as is: 1 overlapping unit; keep rack is 10U, needs \u2265 21U");
+    const [overlapOnly] = previewMerges(racks, [unit("k1", "old", 1, 2), unit("m1", "dup", 2, 1), unit("m2", "dup", 2, 1, "rear"), unit("m3", "dup", 1, 1)]);
+    expect(summarizeMerge(overlapOnly!)).toBe("NOT safe to merge as is: 2 overlapping units");
+    const [heightOnly] = previewMerges(racks, [unit("m1", "dup", 20, 2)]);
+    expect(summarizeMerge(heightOnly!)).toBe("NOT safe to merge as is: keep rack is 10U, needs \u2265 21U");
+    expect(summarizeMerge(previewMerges(racks, [unit("m1", "dup", 3, 2)])[0]!)).toBe("safe to merge");
   });
 
   it("is safe when nothing conflicts", () => {
