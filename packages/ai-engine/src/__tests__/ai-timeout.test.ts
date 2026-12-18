@@ -13,7 +13,7 @@ it("cancels a real HTTP provider that accepts a request but never responds", asy
     const result = await engine.testConnection();
     expect(received).toBe(true);
     expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/timeout|aborted/i);
+    expect(result.error).toMatch(/timed out after 0\.25 s/);
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
