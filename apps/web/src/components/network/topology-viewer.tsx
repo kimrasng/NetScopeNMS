@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, useRef } from "react";
 import { ReactFlow, Background, Controls, useNodesState, type Node, type ReactFlowInstance } from "@xyflow/react";
 import SegmentedControl from "@cloudscape-design/components/segmented-control";
 import Box from "@cloudscape-design/components/box";
@@ -15,6 +15,9 @@ import FormField from "@cloudscape-design/components/form-field";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Alert from "@cloudscape-design/components/alert";
 import Table from "@cloudscape-design/components/table";
+import Pagination from "@cloudscape-design/components/pagination";
+import Spinner from "@cloudscape-design/components/spinner";
+import { useCollection } from "@cloudscape-design/collection-hooks";
 import Link from "@cloudscape-design/components/link";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/lib/auth";
@@ -26,7 +29,7 @@ import { apiPut, apiPost, apiDelete } from "@/lib/api";
 import type { Device, DeviceGroup, PaginatedResponse, PhysicalLink, TopologyPlacement, TopologyPosition } from "@/lib/types";
 import styles from "./viewers.module.css";
 interface Edge { id: string; sourceDeviceId: string; targetDeviceId: string; sourcePort: string; discoveryMethod: string }
-interface Graph { nodes: Device[]; edges: Edge[]; positions: TopologyPosition[]; placements?: TopologyPlacement[]; physicalLinks?: PhysicalLink[] }
+interface Graph { nodes: Device[]; edges: Edge[]; positions: TopologyPosition[]; placements?: TopologyPlacement[] }
 const physicalEdgeStyles = { physical: { stroke: colorChartsPaletteCategorical2, strokeWidth: 2, strokeDasharray: "6 4" }, physicalLabel: { fill: colorTextBodyDefault } };
 export function TopologyViewer() {
   const { t } = useI18n();
@@ -34,7 +37,7 @@ export function TopologyViewer() {
   const [groupId, setGroupId] = useState("");
   const [focusId, setFocusId] = useState("");
   const [messageType, setMessageType] = useState<"success" | "error">("success");
-  const { data, error, refetch } = useApi<Graph>("/api/topology/graph");
+  const { data, error, refetch } = useApi<Graph>("/api/topology/graph", { includePhysical: "false" });
   const { user } = useAuth();
   const { resolvedTheme } = useTheme();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
@@ -42,7 +45,9 @@ export function TopologyViewer() {
   const flow = useRef<Pick<ReactFlowInstance, "fitView"> | null>(null);
   const fitAfterLayout = useRef(false);
   const [layer, setLayer] = useState<TopologyLayer>("logical");
+  const { data: physical, error: physicalError } = useApi<{ data: PhysicalLink[] }>(layer === "logical" ? null : "/api/topology/physical-links");
   const placementByDevice = useMemo(() => indexPlacements(data?.placements), [data?.placements]);
+  const deviceNames = useMemo(() => new Map(data?.nodes.map(device => [device.id, device.name])), [data?.nodes]);
   const nodeLabel = useCallback((device: Device) => {
     const placement = placementByDevice.get(device.id);
     const text = `${device.name} · ${t(`status.${device.status}`)}\n${device.ip}${placement ? `\n${placementLine(placement)}` : ""}`;
@@ -56,7 +61,7 @@ export function TopologyViewer() {
     const positions = new Map<string, { x: number; y: number }>();
     let offset = 0;
     const adjacency = new Map(data.nodes.map(device => [device.id, [] as string[]]));
-    for (const [from, to] of layerLinkPairs(layer, data.edges, data.physicalLinks ?? [])) { adjacency.get(from)?.push(to); adjacency.get(to)?.push(from); }
+    for (const [from, to] of layerLinkPairs(layer, data.edges, physical?.data ?? [])) { adjacency.get(from)?.push(to); adjacency.get(to)?.push(from); }
     for (const device of data.nodes) {
       if (levels.has(device.id) || !adjacency.get(device.id)?.length) continue;
       levels.set(device.id, 0); const queue = [device.id];
@@ -66,44 +71,58 @@ export function TopologyViewer() {
       offset += Math.max(...counts.values()) * 110 + 80;
     }
     setNodes(previous => {
+      const previousById = new Map(previous.map(node => [node.id, node]));
       let isolated = 0;
-      return data.nodes.map(device => { let position = positions.get(device.id); if (!position) { position = { x: (isolated % 4) * 280, y: offset + Math.floor(isolated / 4) * 110 }; isolated++; } return { ...previous.find(node => node.id === device.id), id: device.id, position, data: { label: nodeLabel(device) }, className: styles.node, style: { borderColor: statusColors[device.status], background: colorBackgroundContainerContent, color: colorTextBodyDefault, fontFamily: fontFamilyBase } }; });
+      return data.nodes.map(device => { let position = positions.get(device.id); if (!position) { position = { x: (isolated % 4) * 280, y: offset + Math.floor(isolated / 4) * 110 }; isolated++; } return { ...previousById.get(device.id), id: device.id, position, data: { label: nodeLabel(device) }, className: styles.node, style: { borderColor: statusColors[device.status], background: colorBackgroundContainerContent, color: colorTextBodyDefault, fontFamily: fontFamilyBase } }; });
     });
     fitAfterLayout.current = true;
     dirty.current = true;
-  }, [data, layer, nodeLabel, setNodes]);
+  }, [data, layer, nodeLabel, physical, setNodes]);
   useEffect(() => { if (fitAfterLayout.current) { fitAfterLayout.current = false; const frame = requestAnimationFrame(() => { void flow.current?.fitView({ minZoom: 0.1, maxZoom: 1 }); }); return () => cancelAnimationFrame(frame); } }, [nodes]);
   useEffect(() => {
     if (!data) return;
-    setNodes(previous => data.nodes.map((device, index) => {
-      const existing = previous.find(node => node.id === device.id); const saved = data.positions.find(position => position.deviceId === device.id);
-      return { ...existing, id: device.id, position: dirty.current && existing ? existing.position : saved ? { x: saved.x, y: saved.y } : { x: (index % 4) * 260, y: Math.floor(index / 4) * 110 }, data: { label: nodeLabel(device) }, className: styles.node, style: { borderColor: statusColors[device.status], background: colorBackgroundContainerContent, color: colorTextBodyDefault, fontFamily: fontFamilyBase } };
-    }));
+    const savedByDevice = new Map(data.positions.map(position => [position.deviceId, position]));
+    setNodes(previous => {
+      const previousById = new Map(previous.map(node => [node.id, node]));
+      return data.nodes.map((device, index) => {
+        const existing = previousById.get(device.id); const saved = savedByDevice.get(device.id);
+        return { ...existing, id: device.id, position: dirty.current && existing ? existing.position : saved ? { x: saved.x, y: saved.y } : { x: (index % 4) * 260, y: Math.floor(index / 4) * 110 }, data: { label: nodeLabel(device) }, className: styles.node, style: { borderColor: statusColors[device.status], background: colorBackgroundContainerContent, color: colorTextBodyDefault, fontFamily: fontFamilyBase } };
+      });
+    });
   }, [data, nodeLabel, setNodes]);
   const perform = async (operation: () => Promise<unknown>, success: string) => { setBusy(true); setMessage(""); try { await operation(); setMessageType("success"); setMessage(t(success)); await refetch(); } catch (err) { setMessageType("error"); setMessage(err instanceof Error ? err.message : "Operation failed"); } finally { setBusy(false); } };
-  const options = data?.nodes.map(device => ({ label: `${device.name} (${device.ip})`, value: device.id })) ?? [];
+  const options = useMemo(() => data?.nodes.map(device => ({ label: `${device.name} (${device.ip})`, value: device.id })) ?? [], [data?.nodes]);
   const groupOptions = [{ value: "", label: t("All groups") }, ...(groups?.data ?? []).map(group => ({ value: group.id, label: group.name }))];
-  const visibleIds = new Set((data?.nodes ?? []).filter(device => !groupId || device.groupId === groupId).map(device => device.id));
+  const visibleIds = useMemo(() => new Set((data?.nodes ?? []).filter(device => !groupId || device.groupId === groupId).map(device => device.id)), [data?.nodes, groupId]);
+  const flowNodes = useMemo(() => nodes.map(node => visibleIds.has(node.id) ? node : { ...node, hidden: true }), [nodes, visibleIds]);
+  const flowEdges = useMemo(() => buildFlowEdges({
+    layer, logical: data?.edges ?? [], physical: physical?.data ?? [], visibleIds,
+    deviceName: id => deviceNames.get(id), logicalLabel: edge => edge.sourcePort || (edge.discoveryMethod === "manual" ? t("Manual") : edge.discoveryMethod.toUpperCase()),
+    viaWord: t("via"), styles: physicalEdgeStyles,
+  }), [layer, data?.edges, physical, visibleIds, deviceNames, t]);
+  const deferredEdges = useDeferredValue(flowEdges);
+  const connections = useMemo(() => (data?.edges ?? []).filter(edge => visibleIds.has(edge.sourceDeviceId) && visibleIds.has(edge.targetDeviceId)), [data?.edges, visibleIds]);
+  const { items, collectionProps, paginationProps, actions } = useCollection(connections, { pagination: { pageSize: 50 } });
   return <SpaceBetween size="m">
     {error && <Alert type="error">{error}</Alert>}{message && <Alert type={messageType} dismissible onDismiss={() => setMessage("")}>{message}</Alert>}
     <SpaceBetween direction="horizontal" size="m">
-      <FormField label={t("Focus device")}><Select filteringType="auto" options={options} selectedOption={options.find(option => option.value === focusId) ?? null} placeholder={t("Find a device by name or IP")} onChange={({ detail }) => { const id = detail.selectedOption.value ?? ""; setFocusId(id); setGroupId(""); requestAnimationFrame(() => { void flow.current?.fitView({ nodes: [{ id }], minZoom: 0.6, maxZoom: 1.1, padding: 0.5 }); }); }} /></FormField>
-      <FormField label={t("Device groups")}><Select options={groupOptions} selectedOption={groupOptions.find(option => option.value === groupId) ?? groupOptions[0]} onChange={({ detail }) => { setGroupId(detail.selectedOption.value ?? ""); setFocusId(""); requestAnimationFrame(() => { void flow.current?.fitView({ minZoom: 0.25, maxZoom: 1 }); }); }} /></FormField>
+      <FormField label={t("Focus device")}><Select filteringType="auto" options={options} selectedOption={options.find(option => option.value === focusId) ?? null} placeholder={t("Find a device by name or IP")} onChange={({ detail }) => { const id = detail.selectedOption.value ?? ""; setFocusId(id); if (groupId) actions.setCurrentPage(1); setGroupId(""); requestAnimationFrame(() => { void flow.current?.fitView({ nodes: [{ id }], minZoom: 0.6, maxZoom: 1.1, padding: 0.5 }); }); }} /></FormField>
+      <FormField label={t("Device groups")}><Select options={groupOptions} selectedOption={groupOptions.find(option => option.value === groupId) ?? groupOptions[0]} onChange={({ detail }) => { setGroupId(detail.selectedOption.value ?? ""); actions.setCurrentPage(1); setFocusId(""); requestAnimationFrame(() => { void flow.current?.fitView({ minZoom: 0.25, maxZoom: 1 }); }); }} /></FormField>
     </SpaceBetween>
-    <SpaceBetween direction="horizontal" size="s"><Button onClick={() => { setFocusId(""); void flow.current?.fitView({ minZoom: 0.1, maxZoom: 1 }); }}>{t("Fit all devices")}</Button><Button onClick={autoLayout}>{t("Auto layout")}</Button>{canOperate(user) && <Button loading={busy} disabled={!nodes.length} onClick={() => perform(async () => { await apiPut("/api/topology/positions", nodes.map(node => ({ deviceId: node.id, ...node.position }))); dirty.current = false; }, "Layout saved")}>{t("Save layout")}</Button>}<Box>{visibleIds.size} / {data?.nodes.length ?? 0} {t("devices")}</Box></SpaceBetween>
+    <SpaceBetween direction="horizontal" size="s"><Button onClick={() => { setFocusId(""); void flow.current?.fitView({ minZoom: 0.1, maxZoom: 1 }); }}>{t("Fit all devices")}</Button><Button disabled={layer !== "logical" && !physical} onClick={autoLayout}>{t("Auto layout")}</Button>{canOperate(user) && <Button loading={busy} disabled={!nodes.length} onClick={() => perform(async () => { await apiPut("/api/topology/positions", nodes.map(node => ({ deviceId: node.id, ...node.position }))); dirty.current = false; }, "Layout saved")}>{t("Save layout")}</Button>}<Box>{visibleIds.size} / {data?.nodes.length ?? 0} {t("devices")}</Box></SpaceBetween>
     <SpaceBetween direction="horizontal" size="m"><FormField label={t("Link layer")}><SegmentedControl selectedId={layer} onChange={({ detail }) => setLayer(detail.selectedId as TopologyLayer)} options={[{ id: "logical", text: t("Logical links") }, { id: "physical", text: t("Physical cabling") }, { id: "both", text: t("Both") }]} /></FormField></SpaceBetween>
     <TopologyLegend layer={layer} physicalColor={colorChartsPaletteCategorical2} />
-    {layer !== "logical" && !data?.physicalLinks?.length && <Alert type="info">{t("No physical links yet. Add cables or generate LLDP suggestions to see them here.")} <Link href="/cables">{t("Open cables")}</Link></Alert>}
+    {layer !== "logical" && (physicalError ? <Alert type="error">{physicalError}</Alert> : !physical ? <Spinner /> : physical.data.length === 0 && <Alert type="info">{t("No physical links yet. Add cables or generate LLDP suggestions to see them here.")} <Link href="/cables">{t("Open cables")}</Link></Alert>)}
     <SpaceBetween direction="horizontal" size="m">{(["up", "down", "warning", "unknown", "maintenance"] as const).map(status => <DeviceStatusLabel key={status} status={status} />)}</SpaceBetween>
-    <div className={styles.canvas}><ReactFlow<Node> style={{ background: colorBackgroundLayoutMain }} colorMode={resolvedTheme} minZoom={0.1} fitViewOptions={{ minZoom: 0.1, maxZoom: 1 }} ariaLabelConfig={{ "controls.ariaLabel": t("Graph controls"), "controls.zoomIn.ariaLabel": t("Zoom in"), "controls.zoomOut.ariaLabel": t("Zoom out"), "controls.fitView.ariaLabel": t("Fit all devices"), "controls.interactive.ariaLabel": t("Toggle graph interaction") }} onInit={instance => { flow.current = instance; }} nodes={nodes.map(node => ({ ...node, hidden: !visibleIds.has(node.id) }))} onNodeDoubleClick={(_event, node) => { window.location.assign(`/devices/${node.id}`); }} edges={buildFlowEdges({ layer, logical: data?.edges ?? [], physical: data?.physicalLinks ?? [], visibleIds, deviceName: id => data?.nodes.find(device => device.id === id)?.name, logicalLabel: edge => edge.sourcePort || (edge.discoveryMethod === "manual" ? t("Manual") : edge.discoveryMethod.toUpperCase()), viaWord: t("via"), styles: physicalEdgeStyles })} onNodesChange={onNodesChange} onNodeDragStart={() => { dirty.current = true; }} nodesConnectable={false} fitView><Background bgColor={colorBackgroundLayoutMain} color={colorBorderDividerDefault} /><Controls /></ReactFlow></div>
+    <div className={styles.canvas}><ReactFlow<Node> style={{ background: colorBackgroundLayoutMain }} colorMode={resolvedTheme} minZoom={0.1} fitViewOptions={{ minZoom: 0.1, maxZoom: 1 }} ariaLabelConfig={{ "controls.ariaLabel": t("Graph controls"), "controls.zoomIn.ariaLabel": t("Zoom in"), "controls.zoomOut.ariaLabel": t("Zoom out"), "controls.fitView.ariaLabel": t("Fit all devices"), "controls.interactive.ariaLabel": t("Toggle graph interaction") }} onInit={instance => { flow.current = instance; }} nodes={flowNodes} onNodeDoubleClick={(_event, node) => { window.location.assign(`/devices/${node.id}`); }} edges={deferredEdges} onNodesChange={onNodesChange} onNodeDragStart={() => { dirty.current = true; }} nodesConnectable={false} onlyRenderVisibleElements fitView><Background bgColor={colorBackgroundLayoutMain} color={colorBorderDividerDefault} /><Controls /></ReactFlow></div>
     {canOperate(user) && <ExpandableSection headerText={t("Manage connections")}><SpaceBetween direction="horizontal" size="s">
       <FormField label={t("Source device")}><Select filteringType="auto" options={options} selectedOption={options.find(option => option.value === source) ?? null} onChange={({ detail }) => setSource(detail.selectedOption.value ?? "")} /></FormField>
       <FormField label={t("Target device")}><Select filteringType="auto" options={options} selectedOption={options.find(option => option.value === target) ?? null} onChange={({ detail }) => setTarget(detail.selectedOption.value ?? "")} /></FormField>
       <Button disabled={!source || !target || source === target} loading={busy} onClick={() => perform(() => apiPost("/api/topology/edges", { sourceDeviceId: source, targetDeviceId: target }), "Connection saved")}>{t("Add connection")}</Button>
     </SpaceBetween></ExpandableSection>}
-    <Table header={<Header counter={`(${data?.edges.length ?? 0})`}>{t("Network connections")}</Header>} items={(data?.edges ?? []).filter(edge => visibleIds.has(edge.sourceDeviceId) && visibleIds.has(edge.targetDeviceId))} columnDefinitions={[
-      { id: "source", header: t("Source"), cell: edge => <Link href={`/devices/${edge.sourceDeviceId}`}>{data?.nodes.find(device => device.id === edge.sourceDeviceId)?.name}</Link> },
-      { id: "target", header: t("Target"), cell: edge => <Link href={`/devices/${edge.targetDeviceId}`}>{data?.nodes.find(device => device.id === edge.targetDeviceId)?.name}</Link> },
+    <Table {...collectionProps} trackBy="id" header={<Header counter={`(${connections.length})`}>{t("Network connections")}</Header>} items={items} pagination={<Pagination {...paginationProps} />} columnDefinitions={[
+      { id: "source", header: t("Source"), cell: edge => <Link href={`/devices/${edge.sourceDeviceId}`}>{deviceNames.get(edge.sourceDeviceId)}</Link> },
+      { id: "target", header: t("Target"), cell: edge => <Link href={`/devices/${edge.targetDeviceId}`}>{deviceNames.get(edge.targetDeviceId)}</Link> },
       { id: "method", header: t("Method / port"), cell: edge => `${edge.discoveryMethod === "manual" ? t("Manual") : edge.discoveryMethod.toUpperCase()} ${edge.sourcePort}` },
       ...(canOperate(user) ? [{ id: "action", header: t("Actions"), cell: (edge: Edge) => <Button variant="inline-link" onClick={() => perform(() => apiDelete(`/api/topology/edges/${edge.id}`), "Connection removed")}>{t("Remove")}</Button> }] : []),
     ]} empty={t(canOperate(user) ? "No connections. Run discovery or add a connection." : "No connections are available within your device scope.")} />

@@ -39,6 +39,22 @@ describe("Cable path tracing", () => {
     { id: "lonely", pairedPortId: null },
   ];
 
+  it("completes a directly connected path in either direction", () => {
+    const a = "server-eth0";
+    const b = "switch-g1";
+    const cables = [{ id: "direct", portAId: a, portBId: b }];
+    for (const [start, end] of [[a, b], [b, a]]) {
+      expect(traceCablePath(start, ports, cables)).toEqual({
+        complete: true,
+        endPortId: end,
+        hops: [
+          { portId: start, cableId: null, via: "start" },
+          { portId: end, cableId: "direct", via: "cable" },
+        ],
+      });
+    }
+  });
+
   it("follows cables through a patch panel to the far device", () => {
     const cables = [
       { id: "c1", portAId: "server-eth0", portBId: "panel-1F" },

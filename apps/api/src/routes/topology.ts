@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { eq, and, inArray, isNotNull } from "drizzle-orm";
+import { eq, and, inArray, isNotNull, sql } from "drizzle-orm";
 import { topologyPositions, topologyEdges, devices, racks, rackUnits, devicePorts, cables } from "@netpulse/shared";
 import { derivePhysicalLinks, filterLinksByScope } from "../services/physical-links.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
@@ -13,7 +13,7 @@ async function loadPhysicalLinks(app: FastifyInstance, request: FastifyRequest) 
   const confirmed = await app.db.select({ id: cables.id, portAId: cables.portAId, portBId: cables.portBId }).from(cables).where(eq(cables.status, "confirmed"));
   if (!confirmed.length) return [];
   const portIds = [...new Set(confirmed.flatMap(cable => [cable.portAId, cable.portBId]))];
-  const ports = await app.db.select({ id: devicePorts.id, name: devicePorts.name, deviceId: devicePorts.deviceId, rackUnitId: devicePorts.rackUnitId, pairedPortId: devicePorts.pairedPortId }).from(devicePorts).where(inArray(devicePorts.id, portIds));
+  const ports = await app.db.select({ id: devicePorts.id, name: devicePorts.name, deviceId: devicePorts.deviceId, rackUnitId: devicePorts.rackUnitId, pairedPortId: devicePorts.pairedPortId }).from(devicePorts).where(sql`${devicePorts.id} = any(${sql.param(portIds)}::uuid[])`);
   const unitIds = [...new Set(ports.flatMap(port => port.rackUnitId ? [port.rackUnitId] : []))];
   const units = unitIds.length ? await app.db.select({ id: rackUnits.id, label: rackUnits.label }).from(rackUnits).where(inArray(rackUnits.id, unitIds)) : [];
   const panelLabels = new Map(units.map(unit => [unit.id, unit.label ?? "Patch panel"]));
@@ -21,17 +21,19 @@ async function loadPhysicalLinks(app: FastifyInstance, request: FastifyRequest) 
 }
 export async function topologyRoutes(app: FastifyInstance) {
   app.get("/graph", { preHandler: [authenticate] }, async request => {
-    const [nodes, edges, positions] = await Promise.all([
+    const { includePhysical } = request.query as { includePhysical?: string };
+    const [nodes, edges, positions, placements, physicalLinks] = await Promise.all([
       app.db.select({ id: devices.id, name: devices.name, ip: devices.ip, status: devices.status, type: devices.type, groupId: devices.groupId, latitude: devices.latitude, longitude: devices.longitude, location: devices.location }).from(devices).where(deviceScope(request, devices.id)).orderBy(devices.name),
       app.db.select().from(topologyEdges).where(and(deviceScope(request, topologyEdges.sourceDeviceId), deviceScope(request, topologyEdges.targetDeviceId))),
       app.db.select().from(topologyPositions).where(and(eq(topologyPositions.userId, request.userId!), deviceScope(request, topologyPositions.deviceId))),
+      app.db.select({ deviceId: rackUnits.deviceId, rackId: racks.id, rackName: racks.name, site: racks.site, room: racks.room, startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face })
+        .from(rackUnits).innerJoin(racks, eq(racks.id, rackUnits.rackId))
+        .where(and(isNotNull(rackUnits.deviceId), deviceScope(request, rackUnits.deviceId))),
+      includePhysical === "false" ? [] : loadPhysicalLinks(app, request),
     ]);
-    const placements = await app.db.select({ deviceId: rackUnits.deviceId, rackId: racks.id, rackName: racks.name, site: racks.site, room: racks.room, startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face })
-      .from(rackUnits).innerJoin(racks, eq(racks.id, rackUnits.rackId))
-      .where(and(isNotNull(rackUnits.deviceId), deviceScope(request, rackUnits.deviceId)));
-    const physicalLinks = await loadPhysicalLinks(app, request);
     return { nodes, edges, positions, placements, physicalLinks };
   });
+  app.get("/physical-links", { preHandler: [authenticate] }, async request => ({ data: await loadPhysicalLinks(app, request) }));
   app.get("/positions", { preHandler: [authenticate] }, async request => ({ data: await app.db.select().from(topologyPositions).where(and(eq(topologyPositions.userId, request.userId!), deviceScope(request, topologyPositions.deviceId))) }));
   app.put("/positions", { preHandler: [authenticate] }, async request => {
     const positions = z.array(positionItemSchema).min(1).max(5000).parse(request.body);

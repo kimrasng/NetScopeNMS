@@ -1,4 +1,4 @@
-import { traceCablePath, type TraceCable } from "./racks.js";
+import { createCableTracer, type TraceCable } from "./racks.js";
 
 // ─── Types ───────────────────────────────────────────
 
@@ -25,10 +25,11 @@ export interface PhysicalLink {
 export function derivePhysicalLinks(ports: LinkPort[], cables: TraceCable[], panelLabels: ReadonlyMap<string, string>): PhysicalLink[] {
   const portById = new Map(ports.map(port => [port.id, port]));
   const links = new Map<string, PhysicalLink>();
+  const traceFrom = createCableTracer(ports, cables);
 
   for (const port of ports) {
     if (!port.deviceId) continue;
-    const trace = traceCablePath(port.id, ports, cables);
+    const trace = traceFrom(port.id);
     if (!trace.complete || trace.hops.length < 2) continue;
     const end = portById.get(trace.endPortId);
     if (!end?.deviceId || end.deviceId === port.deviceId) continue;

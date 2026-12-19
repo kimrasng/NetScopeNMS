@@ -103,6 +103,12 @@ C reporting shifted port 4 for its real Ethernet3 (an `lldp_inferred`
 suggestion on the wrong port C:Eth4, which is why inferred suggestions need
 review) and C reporting port 99 (`local_port_unknown`, no suggestion).
 
+## Cabling at scale
+
+Run the [manual cabling scale benchmark](cabling-scale.md) in its own Compose
+project. It exercises authenticated production API and browser workflows with
+100,000 registered ports and 40,000 confirmed cables.
+
 ## Actual container interruption
 
 Only the QA `ubuntu` service is stopped. The dedicated ICMP-only fixture
