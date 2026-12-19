@@ -37,6 +37,17 @@ describe("Cable suggestion planning", () => {
     expect(result.suggestions[0]?.portBId).toBe("srv2-nic");
   });
 
+  it("prefers the first normalized port name to an earlier matching label", () => {
+    const candidates = [
+      { id: "label", deviceId: "srv2", name: "uplink", label: "Gi1/0/2" },
+      { id: "name-first", deviceId: "srv2", name: "GigabitEthernet1/0/2", label: null },
+      { id: "name-second", deviceId: "srv2", name: "Gi1/0/2", label: null },
+      ...ports,
+    ];
+    const result = planCableSuggestions([edge("e1", "sw1", "Gi1/0/1", "srv2", "Gi1/0/2")], candidates, [], { now: NOW });
+    expect(result.suggestions[0]?.portBId).toBe("name-first");
+  });
+
   it("deduplicates the same link reported from both ends", () => {
     const result = plan([edge("e1", "sw1", "Gi1/0/1", "srv1", "eth0"), edge("e2", "srv1", "eth0", "sw1", "Gi1/0/1")]);
     expect(result.suggestions).toHaveLength(1);
