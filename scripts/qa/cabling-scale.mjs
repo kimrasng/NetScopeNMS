@@ -164,6 +164,23 @@ async function measureApi() {
   }
 }
 
+async function measureLayers() {
+  for (let i = 0; i < 3; i++) {
+    await sample('logicalGraph', () => request('/api/topology/graph?includePhysical=false'), (data, status) => {
+      assert.equal(status, 200);
+      assert.equal(data.nodes.length, 3000);
+      assert.equal(data.edges.length, 30000);
+      assert.equal(data.placements.length, 3000);
+      assert.deepEqual(data.physicalLinks, []);
+    });
+    await sample('physicalLinks', () => request('/api/topology/physical-links'), (data, status) => {
+      assert.equal(status, 200);
+      assert.equal(data.data.length, 35000);
+      assert.equal(data.data.filter(link => link.viaPanels.length > 0 && link.cableCount === 2).length, 5000);
+    });
+  }
+}
+
 async function measureBrowser() {
   const browser = await chromium.launch();
   let peakRssKb = 0;
@@ -187,18 +204,23 @@ async function measureBrowser() {
       ['rackList', '/racks', 'button:has-text("Scale Rack 001")'],
       ['rackDetail', `/racks/${rack.id}`, 'text=Scale Device 0001'],
       ['cables', '/cables', 'text=Scale Direct 5001'],
-      ['topology', '/topology', '.react-flow__node:has-text("Scale Device 0001")'],
+      ['topology', '/topology', '.react-flow__node:visible :text-matches("^Scale Device [0-9]{4} ·")'],
     ];
     for (const [name, path, selector] of pages) {
       for (let i = 0; i < 3; i++) {
         const context = await browser.newContext(options);
         const page = await context.newPage();
+        if (name === 'topology') await page.addInitScript(() => {
+          window.longTasks = [];
+          new PerformanceObserver(list => window.longTasks.push(...list.getEntries().map(entry => entry.duration)))
+            .observe({ type: 'longtask', buffered: true });
+        });
         const failures = [];
         page.on('response', response => { if (response.url().startsWith(api) && response.status() >= 400) failures.push(response.status()); });
         try {
-          await sample(name, async () => {
+          const visible = await sample(name, async () => {
             const start = performance.now();
-            const graph = name === 'topology' ? page.waitForResponse(r => r.url() === `${api}/api/topology/graph`, { timeout: 25000 }) : null;
+            const graph = name === 'topology' ? page.waitForResponse(r => new URL(r.url()).pathname === '/api/topology/graph', { timeout: 25000 }) : null;
             await page.goto(web + path, { waitUntil: 'commit', timeout: 25000 });
             if (graph) {
               const response = await graph;
@@ -206,41 +228,67 @@ async function measureBrowser() {
             }
             await page.locator(selector).first().waitFor({ state: 'visible', timeout: 25000 });
             await page.evaluate(() => new Promise(requestAnimationFrame));
-            return { ms: performance.now() - start, status: 200, data: failures };
+            const ms = performance.now() - start;
+            const timing = name === 'topology' ? await page.evaluate(() => {
+              const graph = performance.getEntriesByType('resource').find(entry => new URL(entry.name).pathname === '/api/topology/graph');
+              return { graphDurationMs: graph?.duration, afterGraphMs: graph ? performance.now() - graph.responseEnd : null,
+                longTasksMs: window.longTasks, connectionRows: document.querySelectorAll('tbody tr').length };
+            }) : undefined;
+            return { ms, status: 200, timing, data: failures };
           }, errors => assert.deepEqual(errors, []));
+          if (name === 'topology' && i === 2 && visible) {
+            await sample('topologyPhysical', async () => {
+              const start = performance.now();
+              await page.getByText('Physical cabling', { exact: true }).first().click();
+              const edge = page.locator('.react-flow__edge[data-id^="physical:"]').first();
+              await edge.waitFor({ state: 'visible', timeout: 25000 });
+              return { ms: performance.now() - start, status: 200, data: failures };
+            }, errors => assert.deepEqual(errors, []));
+            await page.screenshot({ path: `${output}.topology.png`, timeout: 10000 });
+            await sample('topologyPageTwo', async () => {
+              const start = performance.now();
+              const table = page.getByRole('table').last();
+              const firstLink = table.locator('tbody tr').first().getByRole('link').first();
+              const initial = await firstLink.getAttribute('href');
+              await page.getByRole('button', { name: /next page/i }).click({ timeout: 5000 });
+              const next = await firstLink.getAttribute('href');
+              return { ms: performance.now() - start, status: 200, data: { initial, next, count: await table.locator('tbody tr').count() } };
+            }, ({ initial, next, count }) => { assert.ok(initial && next && initial !== next); assert.equal(count, 50); });
+          }
         } finally { await context.close(); }
       }
     }
     for (const [kind, text] of Object.entries(csv)) {
       for (let i = 0; i < 3; i++) {
-      const context = await browser.newContext(options);
-      const page = await context.newPage();
-      try {
-        await page.goto(web + '/racks/import');
-        if (kind === 'cables') await page.getByText('Cables', { exact: true }).last().click();
-        await page.locator('input[type=file]').setInputFiles({ name: `${kind}.csv`, mimeType: 'text/csv', buffer: Buffer.from(text) });
-        const uploaded = async (endpoint, label, marker) => {
-          const start = performance.now();
-          const response = page.waitForResponse(r => r.url() === `${api}/api/rack-import/${endpoint}`, { timeout: 45000 });
-          await page.getByRole('button', { name: label, exact: true }).click();
-          const result = await response;
-          const data = await result.json();
-          if (result.ok()) await page.getByText(marker, { exact: true }).first().waitFor({ state: 'visible' });
-          return { ms: performance.now() - start, status: result.status(), data };
-        };
-        const preview = await sample(`${kind}FilePreview`, () => uploaded('preview', 'Preview', '5000'), (data, status) => {
-          assert.equal(status, 200);
-          assert.equal(data.summary.create, 5000);
-        });
-        if (preview) await sample(`${kind}FileCommit`, () => uploaded('commit', 'Import', 'Import completed'), async (data, status) => {
-          assert.equal(status, 200);
-          assert.equal(data.created, 5000);
-          await verifyCsv(kind);
-        });
-      } finally {
-        await context.close();
-        await cleanupCsv(kind);
-      }
+        const context = await browser.newContext(options);
+        const page = await context.newPage();
+        try {
+          await page.goto(web + '/racks/import');
+          if (kind === 'cables') await page.getByText('Cables', { exact: true }).last().click();
+          await page.locator('input[type=file]').setInputFiles({ name: `${kind}.csv`, mimeType: 'text/csv', buffer: Buffer.from(text) });
+          const uploaded = async (endpoint, label, marker) => {
+            const start = performance.now();
+            const [result] = await Promise.all([
+              page.waitForResponse(r => r.url() === `${api}/api/rack-import/${endpoint}`, { timeout: 45000 }),
+              page.getByRole('button', { name: label, exact: true }).click(),
+            ]);
+            const data = await result.json();
+            if (result.ok()) await page.getByText(marker, { exact: true }).first().waitFor({ state: 'visible' });
+            return { ms: performance.now() - start, status: result.status(), data };
+          };
+          const preview = await sample(`${kind}FilePreview`, () => uploaded('preview', 'Preview', '5000'), (data, status) => {
+            assert.equal(status, 200);
+            assert.deepEqual(data.summary, { total: 5000, create: 5000, skip: 0, error: 0 });
+          });
+          if (preview) await sample(`${kind}FileCommit`, () => uploaded('commit', 'Import', 'Import completed'), async (data, status) => {
+            assert.equal(status, 200);
+            assert.deepEqual(data, { created: 5000, skipped: 0 });
+            await verifyCsv(kind);
+          });
+        } finally {
+          await context.close();
+          await cleanupCsv(kind);
+        }
       }
     }
   } finally {
@@ -273,6 +321,16 @@ async function explain() {
     const rows = await sql.unsafe(`EXPLAIN (ANALYZE, BUFFERS) ${statement}`);
     results[name] = rows.map(row => row['QUERY PLAN']);
   }
+  const endpoints = await sql`SELECT port_a_id AS id FROM cables WHERE status = 'confirmed'
+    UNION ALL SELECT port_b_id FROM cables WHERE status = 'confirmed'`;
+  const candidates = await sql`SELECT id FROM device_ports WHERE device_id IS NOT NULL`;
+  const portPlan = await sql`EXPLAIN (ANALYZE, BUFFERS) SELECT id, name, device_id, rack_unit_id, paired_port_id
+    FROM device_ports WHERE id = any(${endpoints.map(row => row.id)}::uuid[])`;
+  const candidatePlan = await sql`EXPLAIN (ANALYZE, BUFFERS) SELECT id, port_a_id, port_b_id, status, source FROM cables
+    WHERE port_a_id = any(${candidates.map(row => row.id)}::uuid[]) OR port_b_id = any(${candidates.map(row => row.id)}::uuid[])`;
+  for (const [name, plan] of [['topologyUuidArray', portPlan], ['suggestionsUuidArray', candidatePlan]]) {
+    results[name] = plan.map(row => row['QUERY PLAN'].replace(/'\{[0-9a-f,-]+\}'::uuid\[\]/gi, "'<fixture UUIDs>'::uuid[]"));
+  }
 }
 
 try {
@@ -295,8 +353,12 @@ try {
     assert.equal(login.status, 200);
     token = login.data.token;
   }
-  if (mode === 'api') await measureApi();
+  if (mode === 'api') {
+    await measureApi();
+    if (results.topology.some(row => row.ok)) await measureLayers();
+  }
   if (mode === 'browser') await measureBrowser();
   if (mode === 'plans') await explain();
   await validateInventory();
+  if (Object.values(results).some(rows => Array.isArray(rows) && rows.some(row => row.ok === false))) process.exitCode = 1;
 } finally { await sql.end(); }
