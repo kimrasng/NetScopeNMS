@@ -148,3 +148,108 @@ short-circuited the browser topology flow.
 The scale benchmark is manual. Local raw results and screenshots are kept
 outside Git. The existing informational cabling QA job and integration suite
 continue to cover SNMP discovery and feature behavior on smaller fixtures.
+
+## Topology follow-up on `7b32e5c`
+
+An independent verification before the follow-up used three runs on an M3
+with 8 logical cores and 16 GiB RAM and the same production builds and
+Compose limits. Each API run had three warmups and 12 measured reads. Full
+graph p95 was 732 / 730 / 757 ms. In Chromium, the first visible logical
+node took 1.08–1.35 seconds, the first visible link 1.08–1.26 seconds, and
+zoom was applied 1.41–1.56 seconds after navigation began. The original slow
+run included 2.717 seconds in Fastify on its slowest observed request and
+1.30–1.73 seconds from receipt of the logical graph to a visible node across
+its three browser trials. The slow run recorded a one-minute host load of
+26.36, compared with observed maxima of 12.77 for the independent API runs
+and 6.97 for their browser runs. The load readings are observational and the
+cause of the original slow run remains undetermined.
+
+The follow-up used the same M3, production entry points, Compose limits,
+and one fresh seeded volume for all comparisons. A second resource profile
+reduced only the disposable API container to 1 vCPU, keeping its 2 GiB RAM
+and the PostgreSQL and Redis limits fixed. No synthetic host load was used.
+The first stock-equivalent measurements began after readiness. Each
+comparison ran API first and browser second, in sequence. Topology API
+measurements use three warmups and 12 timed requests. The browser trials
+used three new Chromium contexts per run, an authenticated state acquired
+through the actual form, and a new navigation starting the clock before
+`goto`. The existing first-node animation-frame endpoint was retained in
+the matched reruns. The supplemental browser timestamps use a separate
+in-page clock and include the first intersecting logical SVG link, zoom
+input and its resulting frame, and the number of rendered nodes.
+
+For the diagnosis, a temporary route recorded monotonic timestamps around
+authentication, awaits for DB results, physical-link derivation, Fastify
+serialization and server response completion. Queries can overlap. The
+time to a resolved query includes PostgreSQL, DB-to-Node transfer, driver
+decoding and scheduling. The server send phase measures Fastify completion,
+while client-side header, body-text and JSON-parse measurements are taken
+through the real HTTP connection. Browser Resource Timing measures body
+transfer. The native `Response.json()` completion minus resource response
+end estimates remaining browser parsing and scheduling time.
+
+### Matched HTTP and browser results
+
+All API values below are p50 / p95 in milliseconds. The candidate only
+delays allocating the visited-port set until a trace crosses its first
+patch-panel pair. The direct-path and no-cable cases avoid the allocation.
+
+| Resource profile and run | Full HTTP baseline | Full HTTP candidate | Physical derivation baseline | Physical derivation candidate |
+| --- | ---: | ---: | ---: | ---: |
+| 2 vCPU, after readiness | 719 / 768 | 704 / 741 | 118 / 127 | 107 / 119 |
+| 2 vCPU, repeat | 726 / 847 | 714 / 773 | 118 / 126 | 113 / 131 |
+| 1 vCPU, after readiness | 951 / 1,069 | 924 / 971 | 146 / 202 | 193 / 222 |
+
+In the ready 2-vCPU baseline, the median and p95 were 260 / 282 ms from
+authentication to the last physical query result, 151 / 215 ms in the
+endpoint query await, 197 / 264 ms in serialization, and 81 / 98 ms in the
+server send phase. In the HTTP client, time to headers was 592 / 636 ms,
+body read and UTF-8 decoding 86 / 98 ms, and JSON parsing 40 / 64 ms.
+With the 1-vCPU cap, the query-to-result phase grew to 352 / 422 ms and
+serialization to 262 / 362 ms. Even this profile did not reproduce the old
+2.796-second p95. A separate joined-endpoint query candidate measured
+702 / 759 ms at 2 vCPU, with 247 / 285 ms to the final query result. The
+change was small compared with run-to-run variance, so production retains
+the existing UUID-array lookup.
+
+For the matched 2-vCPU repeat, the stock first-node times were
+1,102 / 1,316 / 1,093 ms at baseline and 1,370 / 1,313 / 1,336 ms with the
+candidate. The in-page first visible logical link took 1,080–1,132 ms at
+baseline and 1,093–1,135 ms with the candidate. Zoom took 1,422–1,447 ms and
+1,437–1,502 ms from navigation, respectively, and 59–77 ms and 60–61 ms
+from input to its resulting frame. The browser decoded the logical response
+in about 24–29 ms after body transfer at baseline. After parsing, the first
+node took another 326–338 ms. At the measured zoom, 184 nodes were rendered.
+The DOM counts represent the viewport. The API counts are for the full
+graph. The browser timings do not establish a first-display improvement.
+
+In a separate host Node 24.20.0 loop, both implementations used the same
+80,000 occupied endpoint records and 40,000 confirmed cables. Each iteration
+traced the same 70,000 device endpoints against prebuilt indexes. After
+three warmup iterations per implementation, 15 alternating iterations per
+implementation measured p50/p95 of 47.4 / 63.7 ms at baseline and
+31.9 / 50.9 ms with the candidate. The loop confirms a lower traversal cost
+for this fixture. The complete physical phase includes lookup construction,
+link derivation and effects from other work in the process, and varied by
+resource profile.
+
+The full and split API payloads agreed on 3,000 nodes, 30,000 logical edges,
+35,000 physical links and 5,000 patch-panel paths. A restricted viewer with
+four allowed devices saw only the links with both devices in scope
+(40 logical edges and 48 physical links). Anonymous graph and physical-link
+requests returned HTTP 401. The baseline and candidate matched on sorted
+link payloads. In the browser, Physical and Both rendered links, a panel label
+matched its two-cable API path, zoom changed the viewport, and page two
+displayed a different first row and 50 connections. All timed follow-up
+requests completed successfully. The historical outliers remain part of the
+performance record.
+
+An uninstrumented rebuild then passed the stock scale harness against the
+same volume. Its full graph was 700 / 736 ms p50/p95. Direct and patch-panel
+trace p95 were both 7 ms. Recommendation generation completed in 1.23–1.31
+seconds, and both 5,000-row CSV preview and commit flows completed within
+0.64 seconds. The browser first-node samples were 1,323 / 1,335 / 1,312 ms. The
+first visible logical links appeared at 1,086 / 1,101 / 1,093 ms on the
+separate in-page clock, and zoom was applied at 1,453 / 1,462 / 1,438 ms
+after navigation. Physical, Both, panel labels, and the second table page
+also passed in this rebuild.

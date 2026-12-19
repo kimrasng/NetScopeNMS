@@ -68,7 +68,7 @@ export function createCableTracer(ports: TracePort[], cables: TraceCable[]) {
 
   return (startPortId: string, maxHops = 64): TraceResult => {
     const hops: TraceHop[] = [{ portId: startPortId, cableId: null, via: "start" }];
-    const visited = new Set([startPortId]);
+    let visited: Set<string> | undefined;
     let current = startPortId;
 
     while (hops.length < maxHops) {
@@ -76,13 +76,14 @@ export function createCableTracer(ports: TracePort[], cables: TraceCable[]) {
       if (!cable) return { hops, endPortId: current, complete: false };
 
       const far = cable.portAId === current ? cable.portBId : cable.portAId;
-      if (visited.has(far)) return { hops, endPortId: current, complete: false };
-      visited.add(far);
+      if (far === startPortId || visited?.has(far)) return { hops, endPortId: current, complete: false };
       hops.push({ portId: far, cableId: cable.id, via: "cable" });
       current = far;
 
       const paired = portById.get(far)?.pairedPortId;
       if (!paired) return { hops, endPortId: current, complete: true };
+      visited ??= new Set([startPortId]);
+      visited.add(far);
       if (visited.has(paired)) return { hops, endPortId: current, complete: false };
       visited.add(paired);
       hops.push({ portId: paired, cableId: null, via: "patch_panel" });
