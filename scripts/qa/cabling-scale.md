@@ -70,27 +70,27 @@ average of 26.36 / 19.46 / 12.61 during final browser trials.
 API results are milliseconds. Read rows use p50/p95 and write rows give the
 three raw observations in run order.
 
-| API path | Target | Baseline | After |
-| --- | ---: | ---: | ---: |
-| Rack list | 300 | 12 / 96 | 13 / 97 |
-| Rack detail | 300 | 6 / 7 | 7 / 38 |
-| Confirmed cable list, 50 rows | 500 | 27 / 35 | 45 / 279 |
-| Direct path, 2 hops | 200 | 6 / 8 | 8 / 32 |
-| Patch-panel path, 4 hops | 200 | 7 / 13 | 9 / 60 |
-| Topology graph | 1,500 | HTTP 500 in 15/15 (12/12 measured) | 1,000 / 2,796 |
-| Generate recommendations | 30,000 | HTTP 500 at 691 / 761 / 764 | 1,451 / 1,390 / 1,429 |
-| Placement CSV preview | 15,000 | 155 / 75 / 67 | 72 / 58 / 46 |
-| Placement CSV commit | 15,000 | 299 / 270 / 266 | 299 / 255 / 277 |
-| Cable CSV preview | 15,000 | 398 / 450 / 340 | 316 / 329 / 281 |
-| Cable CSV commit | 15,000 | 708 / 657 / 675 | 672 / 685 / 665 |
+| API path | Target | Baseline | Candidate first | Candidate repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Rack list | 300 | 12 / 96 | 13 / 97 | 10 / 16 |
+| Rack detail | 300 | 6 / 7 | 7 / 38 | 5 / 7 |
+| Confirmed cable list, 50 rows | 500 | 27 / 35 | 45 / 279 | 24 / 29 |
+| Direct path, 2 hops | 200 | 6 / 8 | 8 / 32 | 5 / 7 |
+| Patch-panel path, 4 hops | 200 | 7 / 13 | 9 / 60 | 6 / 6 |
+| Topology graph | 1,500 | HTTP 500 in 15/15 (12/12 measured) | 1,000 / 2,796 | 740 / 770 |
+| Generate recommendations | 30,000 | HTTP 500 at 691 / 761 / 764 | 1,451 / 1,390 / 1,429 | 1,379 / 1,318 / 1,379 |
+| Placement CSV preview | 15,000 | 155 / 75 / 67 | 72 / 58 / 46 | 68 / 61 / 43 |
+| Placement CSV commit | 15,000 | 299 / 270 / 266 | 299 / 255 / 277 | 307 / 347 / 257 |
+| Cable CSV preview | 15,000 | 398 / 450 / 340 | 316 / 329 / 281 | 299 / 316 / 279 |
+| Cable CSV commit | 15,000 | 708 / 657 / 675 | 672 / 685 / 665 | 675 / 657 / 646 |
 
-The final full graph missed its p95 target even though it returned HTTP 200
-in all 15 trials. Two of 12 measured responses took over 1.5 seconds.
-The intermediate API build passed at p50/p95 730/1,042 ms. The logical-only
-graph (11,469,293 bytes) measured 440 / 271 / 268 ms in the final API run.
+The full graph missed its p95 target on the first candidate run. Two of 12
+measured responses took over 1.5 seconds. The same build met the target on
+repeat. It returned HTTP 200 in all 30 trials across both runs. The logical
+graph (11,469,293 bytes) measured 440 / 271 / 268 ms, then 275 / 287 / 288 ms.
 The separately requested 35,000 physical links (9,753,010 bytes) measured
-454 / 460 / 467 ms. The final API and browser samples had zero HTTP errors
-or timeouts.
+454 / 460 / 467 ms, then 464 / 471 / 463 ms. Neither candidate run had HTTP
+errors or timeouts in the measured API or browser samples.
 
 The baseline graph exceeded the PostgreSQL driver's bind parameter limit.
 The recommendation request raised `RangeError` while preparing expanded
@@ -109,22 +109,26 @@ Browser results are milliseconds. Each navigation sampled three new contexts.
 The physical-layer and next-page interaction checks used one additional
 sample each in the third topology context.
 
-| First browser data | Target | Baseline | After |
-| --- | ---: | ---: | ---: |
-| Rack list | 2,000 | 421 / 257 / 322 | 1,305 / 1,095 / 773 |
-| Rack detail | 2,000 | 240 / 220 / 186 | 1,688 / 1,164 / 1,204 |
-| Cable list | 2,000 | 260 / 272 / 316 | 1,139 / 1,118 / 1,672 |
-| Logical topology node | 2,000 | HTTP 500 in 3/3 | 3,842 / 3,977 / 5,629 |
-| Placement file preview | 15,000 | 304 / 219 / 307 | 2,291 / 1,241 / 1,314 |
-| Placement file commit | 15,000 | 514 / 707 / 699 | 4,578 / 2,349 / 2,396 |
-| Cable file preview | 15,000 | 1,050 / 899 / 543 | 3,244 / 1,525 / 1,417 |
-| Cable file commit | 15,000 | 1,088 / 1,097 / 1,141 | 4,209 / 2,204 / 2,788 |
+| First browser data | Target | Baseline | Candidate first | Candidate repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Rack list | 2,000 | 421 / 257 / 322 | 1,305 / 1,095 / 773 | 365 / 305 / 251 |
+| Rack detail | 2,000 | 240 / 220 / 186 | 1,688 / 1,164 / 1,204 | 240 / 438 / 257 |
+| Cable list | 2,000 | 260 / 272 / 316 | 1,139 / 1,118 / 1,672 | 928 / 405 / 450 |
+| Logical topology node | 2,000 | HTTP 500 in 3/3 | 3,842 / 3,977 / 5,629 | 1,500 / 1,403 / 1,422 |
+| Placement file preview | 15,000 | 304 / 219 / 307 | 2,291 / 1,241 / 1,314 | 251 / 223 / 202 |
+| Placement file commit | 15,000 | 514 / 707 / 699 | 4,578 / 2,349 / 2,396 | 403 / 402 / 397 |
+| Cable file preview | 15,000 | 1,050 / 899 / 543 | 3,244 / 1,525 / 1,417 | 539 / 507 / 493 |
+| Cable file commit | 15,000 | 1,088 / 1,097 / 1,141 | 4,209 / 2,204 / 2,788 | 888 / 763 / 817 |
 
 The logical topology first display missed the 2-second target in all three
-final trials. The logical fetch took 1.90–2.89 seconds in Chromium resource
-timing. It took another 1.30–1.73 seconds after the response to show a node.
-The physical layer displayed a physical edge after 6.71 seconds. The table
-showed a different first connection on page two with 50 rows after 567 ms.
+first trials and met it in all three repeat trials. In the first run, the
+logical fetch took 1.90–2.89 seconds in Chromium resource timing. It took
+another 1.30–1.73 seconds after the response to show a node. The physical
+layer displayed an edge after 6.71 seconds in the first run and 1.09 seconds
+on repeat. Page two showed a different first connection and 50 rows after
+567 ms in the first run and 158 ms on repeat. These runs establish the
+observed variance on this host. The two topology latency targets were not
+consistently met.
 
 `EXPLAIN (ANALYZE, BUFFERS)` captures representative rack, cable, trace,
 topology and recommendation queries. On the final build, the array-based
