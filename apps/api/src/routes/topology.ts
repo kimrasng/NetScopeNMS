@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { eq, and, inArray, isNotNull } from "drizzle-orm";
+import { eq, and, inArray, isNotNull, sql } from "drizzle-orm";
 import { topologyPositions, topologyEdges, devices, racks, rackUnits, devicePorts, cables } from "@netpulse/shared";
 import { derivePhysicalLinks, filterLinksByScope } from "../services/physical-links.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
@@ -13,7 +13,7 @@ async function loadPhysicalLinks(app: FastifyInstance, request: FastifyRequest) 
   const confirmed = await app.db.select({ id: cables.id, portAId: cables.portAId, portBId: cables.portBId }).from(cables).where(eq(cables.status, "confirmed"));
   if (!confirmed.length) return [];
   const portIds = [...new Set(confirmed.flatMap(cable => [cable.portAId, cable.portBId]))];
-  const ports = await app.db.select({ id: devicePorts.id, name: devicePorts.name, deviceId: devicePorts.deviceId, rackUnitId: devicePorts.rackUnitId, pairedPortId: devicePorts.pairedPortId }).from(devicePorts).where(inArray(devicePorts.id, portIds));
+  const ports = await app.db.select({ id: devicePorts.id, name: devicePorts.name, deviceId: devicePorts.deviceId, rackUnitId: devicePorts.rackUnitId, pairedPortId: devicePorts.pairedPortId }).from(devicePorts).where(sql`${devicePorts.id} = any(${sql.param(portIds)}::uuid[])`);
   const unitIds = [...new Set(ports.flatMap(port => port.rackUnitId ? [port.rackUnitId] : []))];
   const units = unitIds.length ? await app.db.select({ id: rackUnits.id, label: rackUnits.label }).from(rackUnits).where(inArray(rackUnits.id, unitIds)) : [];
   const panelLabels = new Map(units.map(unit => [unit.id, unit.label ?? "Patch panel"]));

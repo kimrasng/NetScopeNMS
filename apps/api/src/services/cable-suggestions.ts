@@ -1,7 +1,7 @@
-import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { cables, cableSuggestionRuns, devicePorts, devices, rackUnits, topologyEdges, type Database, type SuggestionRunIssue } from "@netpulse/shared";
 import { loadTraceDataBulk, type TraceNode } from "./cable-trace.js";
-import { traceCablePath, type TraceCable } from "./racks.js";
+import { createCableTracer, type TraceCable } from "./racks.js";
 import { issueSignature, RUN_RETENTION_COUNT, RUN_RETENTION_DAYS } from "./cable-suggestion-runs.js";
 
 const PORT_PREFIXES: Array<[RegExp, string]> = [
@@ -95,13 +95,6 @@ export function pairKey(a: string, b: string) {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-function findPort(ports: SuggestionPort[], deviceId: string, name: string) {
-  const wanted = normalizePortName(name);
-  const candidates = ports.filter(port => port.deviceId === deviceId);
-  return candidates.find(port => normalizePortName(port.name) === wanted)
-    ?? candidates.find(port => port.label && normalizePortName(port.label) === wanted);
-}
-
 interface ConfirmedPath {
   end: TraceNode;
   complete: boolean;
@@ -116,17 +109,32 @@ export function planCableSuggestions(edges: SuggestionEdge[], ports: SuggestionP
     .sort((a, b) => Number(Boolean(a.localPortInferred)) - Number(Boolean(b.localPortInferred)));
   const plan: SuggestionPlan = { suggestions: [], conflicts: [], unmatched: [], confirmedViaPanel: [], supportedPairs: new Set(), checkedEdges: fresh.length };
   const knownPairs = new Map(cables.map(cable => [pairKey(cable.portAId, cable.portBId), cable]));
+  const byName = new Map<string, SuggestionPort>();
+  const byLabel = new Map<string, SuggestionPort>();
+  for (const port of ports) {
+    const name = `${port.deviceId}:${normalizePortName(port.name)}`;
+    if (!byName.has(name)) byName.set(name, port);
+    if (port.label) {
+      const label = `${port.deviceId}:${normalizePortName(port.label)}`;
+      if (!byLabel.has(label)) byLabel.set(label, port);
+    }
+  }
+  const findPort = (deviceId: string, name: string) => {
+    const key = `${deviceId}:${normalizePortName(name)}`;
+    return byName.get(key) ?? byLabel.get(key);
+  };
   const confirmedByPort = new Map<string, string>();
   for (const cable of cables) {
     if (cable.status === "confirmed") { confirmedByPort.set(cable.portAId, cable.id); confirmedByPort.set(cable.portBId, cable.id); }
   }
 
   const traceNodes = new Map((options.trace?.ports ?? []).map(node => [node.id, node]));
+  const traceFrom = options.trace && createCableTracer(options.trace.ports, options.trace.cables);
   const traceCache = new Map<string, ConfirmedPath | null>();
   const confirmedPath = (portId: string): ConfirmedPath | null => {
-    if (!options.trace || !confirmedByPort.has(portId)) return null;
+    if (!traceFrom || !confirmedByPort.has(portId)) return null;
     if (!traceCache.has(portId)) {
-      const result = traceCablePath(portId, options.trace.ports, options.trace.cables);
+      const result = traceFrom(portId);
       const end = traceNodes.get(result.endPortId);
       const via = result.hops.slice(1).flatMap(hop => (traceNodes.get(hop.portId)?.deviceId === null ? [hop.portId] : []));
       traceCache.set(portId, end ? { end, complete: result.complete, via, cableId: confirmedByPort.get(portId) ?? "" } : null);
@@ -139,8 +147,8 @@ export function planCableSuggestions(edges: SuggestionEdge[], ports: SuggestionP
   for (const edge of fresh) {
     const inferred = Boolean(edge.localPortInferred);
     if (!edge.localPort.trim()) { plan.unmatched.push({ edgeId: edge.id, reason: "local_port_unknown", inferred: false }); continue; }
-    const local = findPort(ports, edge.sourceDeviceId, edge.localPort);
-    const remote = findPort(ports, edge.targetDeviceId, edge.remotePort);
+    const local = findPort(edge.sourceDeviceId, edge.localPort);
+    const remote = findPort(edge.targetDeviceId, edge.remotePort);
     if (!local || !remote) {
       const found = local ?? remote;
       const neighbor = local ? edge.targetDeviceId : edge.sourceDeviceId;
@@ -221,9 +229,12 @@ export async function generateCableSuggestions(db: Database, options: Suggestion
     const rows = deviceIds.length === 0 ? [] : await tx.select({ id: devicePorts.id, deviceId: devicePorts.deviceId, name: devicePorts.name, label: devicePorts.label }).from(devicePorts).where(inArray(devicePorts.deviceId, deviceIds));
     const ports = rows.flatMap(row => (row.deviceId ? [{ ...row, deviceId: row.deviceId }] : []));
     const portIds = ports.map(port => port.id);
-    const existing = portIds.length === 0 ? [] : await tx.select({ id: cables.id, portAId: cables.portAId, portBId: cables.portBId, status: cables.status, source: cables.source }).from(cables).where(or(inArray(cables.portAId, portIds), inArray(cables.portBId, portIds)));
+    const portIdArray = sql`${sql.param(portIds)}::uuid[]`;
+    const existing = portIds.length === 0 ? [] : await tx.select({ id: cables.id, portAId: cables.portAId, portBId: cables.portBId, status: cables.status, source: cables.source }).from(cables)
+      .where(sql`${cables.portAId} = any(${portIdArray}) or ${cables.portBId} = any(${portIdArray})`);
 
-    const confirmedPortIds = [...new Set(existing.filter(cable => cable.status === "confirmed").flatMap(cable => [cable.portAId, cable.portBId]))].filter(id => portIds.includes(id));
+    const portIdSet = new Set(portIds);
+    const confirmedPortIds = [...new Set(existing.filter(cable => cable.status === "confirmed").flatMap(cable => [cable.portAId, cable.portBId]))].filter(id => portIdSet.has(id));
     const trace = confirmedPortIds.length === 0 ? { ports: [], cables: [] } : await loadTraceDataBulk(tx, confirmedPortIds);
 
     const plan = planCableSuggestions(usable, ports, existing, { now, maxAgeDays, trace });
@@ -232,12 +243,13 @@ export async function generateCableSuggestions(db: Database, options: Suggestion
       .where(and(eq(cables.status, "suggested"), inArray(cables.source, ["lldp", "lldp_inferred"])));
     const staleIds = selectStaleSuggestions(suggested, plan.supportedPairs);
     const removedRows = staleIds.length === 0 ? [] : await tx.delete(cables)
-      .where(and(inArray(cables.id, staleIds), eq(cables.status, "suggested"), inArray(cables.source, ["lldp", "lldp_inferred"])))
+      .where(and(sql`${cables.id} = any(${sql.param(staleIds)}::uuid[])`, eq(cables.status, "suggested"), inArray(cables.source, ["lldp", "lldp_inferred"])))
       .returning({ id: cables.id });
     const removed = removedRows.length;
 
-    if (plan.suggestions.length > 0) {
-      await tx.insert(cables).values(plan.suggestions.map(item => ({ portAId: item.portAId, portBId: item.portBId, status: "suggested", source: item.source })));
+    for (let index = 0; index < plan.suggestions.length; index += 1000) {
+      await tx.insert(cables).values(plan.suggestions.slice(index, index + 1000)
+        .map(item => ({ portAId: item.portAId, portBId: item.portBId, status: "suggested", source: item.source })));
     }
 
     const edgeById = new Map(usable.map(edge => [edge.id, edge]));
