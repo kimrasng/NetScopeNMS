@@ -1,0 +1,52 @@
+name: netpulse-cabling-scale
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: netpulse
+      POSTGRES_PASSWORD: cabling-scale-disposable
+      POSTGRES_DB: netpulse_cabling_scale
+    ports: ["127.0.0.1:25432:5432"]
+    cpus: 2
+    mem_limit: 2g
+    volumes: ["scale-db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U netpulse -d netpulse_cabling_scale"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:26379:6379"]
+    cpus: 1
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    image: netpulse-cabling-scale-api
+    build:
+      context: .
+      target: api
+    environment:
+      NODE_ENV: production
+      API_PORT: "4000"
+      DATABASE_URL: postgresql://netpulse:cabling-scale-disposable@postgres:5432/netpulse_cabling_scale
+      REDIS_URL: redis://redis:6379
+      NEXTAUTH_SECRET: cabling-scale-disposable-session-secret
+      CORS_ORIGIN: http://127.0.0.1:23000
+      DISCOVERY_ENABLED: "false"
+      SNMP_TRAP_ENABLED: "false"
+      CABLE_SUGGESTIONS_AUTO: "false"
+    ports: ["127.0.0.1:24000:4000"]
+    cpus: 2
+    mem_limit: 2g
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+volumes:
+  scale-db:
