@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { cables, devicePorts, type Database } from "@netpulse/shared";
 import type { TraceCable, TracePort } from "./racks.js";
 
@@ -43,14 +43,15 @@ export async function loadTraceDataBulk(db: Pick<Database, "select">, startPortI
   let frontier = [...new Set(startPortIds)];
 
   for (let round = 0; round < MAX_ROUNDS && frontier.length > 0; round += 1) {
-    const rows = await db.select({ id: devicePorts.id, pairedPortId: devicePorts.pairedPortId, deviceId: devicePorts.deviceId, rackUnitId: devicePorts.rackUnitId, name: devicePorts.name }).from(devicePorts).where(inArray(devicePorts.id, frontier));
+    const frontierIds = sql`${sql.param(frontier)}::uuid[]`;
+    const rows = await db.select({ id: devicePorts.id, pairedPortId: devicePorts.pairedPortId, deviceId: devicePorts.deviceId, rackUnitId: devicePorts.rackUnitId, name: devicePorts.name }).from(devicePorts).where(sql`${devicePorts.id} = any(${frontierIds})`);
     const next = new Set<string>();
     for (const row of rows) {
       ports.set(row.id, row);
       if (row.pairedPortId && !ports.has(row.pairedPortId)) next.add(row.pairedPortId);
     }
     const touching = await db.select({ id: cables.id, portAId: cables.portAId, portBId: cables.portBId }).from(cables)
-      .where(and(eq(cables.status, "confirmed"), or(inArray(cables.portAId, frontier), inArray(cables.portBId, frontier))));
+      .where(and(eq(cables.status, "confirmed"), sql`(${cables.portAId} = any(${frontierIds}) or ${cables.portBId} = any(${frontierIds}))`));
     for (const cable of touching) {
       found.set(cable.id, cable);
       for (const id of [cable.portAId, cable.portBId]) if (!ports.has(id)) next.add(id);

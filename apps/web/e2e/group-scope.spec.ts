@@ -208,6 +208,16 @@ test.describe("API responses for a group-scoped user", () => {
     expect(graph.physicalLinks.length).toBeGreaterThan(0);
     for (const link of graph.physicalLinks) { expect(allowed.has(link.sourceDeviceId)).toBe(true); expect(allowed.has(link.targetDeviceId)).toBe(true); }
     for (const edge of graph.edges as Array<{ sourceDeviceId: string; targetDeviceId: string }>) { expect(allowed.has(edge.sourceDeviceId)).toBe(true); expect(allowed.has(edge.targetDeviceId)).toBe(true); }
+    const logical = await get<typeof graph>(request, jwt, "/api/topology/graph?includePhysical=false");
+    expect(logical.nodes).toEqual(graph.nodes);
+    expect(logical.edges).toHaveLength(graph.edges.length);
+    expect(logical.edges).toEqual(expect.arrayContaining(graph.edges));
+    expect(logical.placements).toHaveLength(graph.placements.length);
+    expect(logical.placements).toEqual(expect.arrayContaining(graph.placements));
+    expect(logical.physicalLinks).toEqual([]);
+    const physical = await get<{ data: typeof graph.physicalLinks }>(request, jwt, "/api/topology/physical-links");
+    expect(physical.data).toHaveLength(graph.physicalLinks.length);
+    expect(physical.data).toEqual(expect.arrayContaining(graph.physicalLinks));
   });
 
   test("device listing and groups do not expose OUT resources", async ({ request }) => {
