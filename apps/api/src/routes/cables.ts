@@ -25,6 +25,11 @@ const cableFields = {
 const cableCreateSchema = z.object({ portAId: z.string().uuid(), portBId: z.string().uuid(), ...cableFields })
   .refine(cable => cable.portAId !== cable.portBId, "A cable needs two different ports");
 const cableUpdateSchema = z.object(cableFields);
+const cableNotesBatchSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1, "Select at least one cable").max(500, "Select at most 500 cables"),
+  // notes is required: a string applies the same memo, null explicitly clears it.
+  notes: z.string().max(2000).nullable(),
+});
 const portCreateSchema = z.object({
   deviceId: z.string().uuid().optional(),
   rackUnitId: z.string().uuid().optional(),
@@ -224,6 +229,30 @@ export async function cableRoutes(app: FastifyInstance) {
     });
     await logAudit(app.db, { userId: request.userId, action: "cable.update", resource: "cable", resourceId: id, details: body, ipAddress: request.ip }, request);
     return cable;
+  });
+
+  // Rewrites the same notes field that PUT /:id stores, for the whole selection
+  // in one atomic step. Everything is validated up front so a failure leaves the
+  // stored cables untouched and never applies a partial set.
+  app.put("/notes/batch", { schema: bodySchema(cableNotesBatchSchema), preHandler: [requireRole("super_admin", "admin", "operator")] }, async request => {
+    const body = cableNotesBatchSchema.parse(request.body);
+    // The JSON-schema body gate coerces an explicit JSON null to "", so a blank
+    // memo is normalized to SQL NULL: applying "" and clearing are the same.
+    const notes = body.notes === "" ? null : body.notes;
+    const ids = [...new Set(body.ids)].sort();
+    const updated = await app.db.transaction(async tx => {
+      const current = await tx.select().from(cables).where(inArray(cables.id, ids)).orderBy(cables.id).for("update");
+      if (current.length !== ids.length) throw new HttpError(404, "Cable not found");
+      const ports = await tx.select().from(devicePorts).where(inArray(devicePorts.id, [...new Set(current.flatMap(cable => [cable.portAId, cable.portBId]))]));
+      for (const port of ports) await assertPortAccess(request, port);
+      const rows = await tx.update(cables).set({ notes, updatedAt: new Date() }).where(inArray(cables.id, ids)).returning();
+      if (rows.length !== ids.length) throw new HttpError(409, "Cable changed during update, retry");
+      for (const row of rows) {
+        await logAudit(tx, { userId: request.userId, action: "cable.update", resource: "cable", resourceId: row.id, details: { notes }, ipAddress: request.ip }, request);
+      }
+      return rows;
+    });
+    return { data: updated };
   });
 
   app.delete("/:id", { preHandler: [requireRole("super_admin", "admin", "operator")] }, async request => {

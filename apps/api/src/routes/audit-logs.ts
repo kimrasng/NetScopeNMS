@@ -5,8 +5,11 @@ import { requireRole } from "../middleware/auth.js";
 import { redactSecrets } from "../services/access.js";
 import type { Database } from "@netpulse/shared";
 
+/** Only insert access is needed, so transaction handles logged audit entries along with their data changes. */
+type AuditWriter = Pick<Database, "insert">;
+
 export async function logAudit(
-  db: Database,
+  db: AuditWriter,
   entry: {
     userId?: string;
     action: string;
