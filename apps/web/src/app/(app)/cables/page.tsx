@@ -118,6 +118,7 @@ function CableTable({ status, manage, onChanged }: { status: "confirmed" | "sugg
           { id: "a", header: t("End A"), cell: cable => end(cable, "portA") },
           { id: "b", header: t("End B"), cell: cable => end(cable, "portB") },
           { id: "type", header: t("Cable"), cell: cable => [cable.cableType, cable.color, cable.labelId, cable.lengthMeters ? `${cable.lengthMeters} m` : null].filter(Boolean).join(" · ") || "—" },
+          { id: "notes", header: t("Notes"), cell: cable => cable.notes ? <span title={cable.notes}>{cable.notes}</span> : "—" },
           { id: "source", header: t("Origin"), cell: cable => <CableSourceBadge source={cable.source} /> },
           ...(manage ? [{ id: "actions", header: t("Actions"), cell: (cable: Cable) => <Button variant="inline-link" onClick={() => openEdit(cable)}>{t("Edit")}</Button> }] : []),
         ]}
