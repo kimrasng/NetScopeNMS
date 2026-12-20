@@ -1,0 +1,486 @@
+{
+  "generatedAt": "2026-12-20T11:38:40.581Z",
+  "passed": 40,
+  "failed": 0,
+  "summary": {
+    "suggestions": {
+      "A:GigabitEthernet0/1 <-> B:Ethernet1": "lldp",
+      "A:GigabitEthernet0/3 <-> C:Ethernet2": "lldp",
+      "B:Ethernet2 <-> C:Ethernet1": "lldp_inferred",
+      "B:Ethernet3 <-> C:Ethernet4": "lldp_inferred"
+    },
+    "wrongIndexOutcome": {
+      "shiftedPortToExistingInterface": "lldp_inferred suggestion on wrong port (B:Ethernet3 <-> C:Ethernet4; real link is B:Ethernet3 <-> C:Ethernet3)",
+      "portMatchingNoInterface": "local_port_unknown"
+    }
+  },
+  "results": [
+    {
+      "name": "A exposes lldpLocPortTable named like its interfaces; B and C expose none",
+      "passed": true,
+      "detail": {
+        "a": [
+          "1.0.8802.1.1.2.1.3.7.1.3.1",
+          "1.0.8802.1.1.2.1.3.7.1.3.2",
+          "1.0.8802.1.1.2.1.3.7.1.3.3"
+        ],
+        "b": 0,
+        "c": 0
+      }
+    },
+    {
+      "name": "A: device registered",
+      "passed": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "B: device registered",
+      "passed": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "C: device registered",
+      "passed": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "A: interfaces stored by poller",
+      "passed": true,
+      "detail": {}
+    },
+    {
+      "name": "A: interfaces imported as ports",
+      "passed": true,
+      "detail": {
+        "status": 201,
+        "created": 3
+      }
+    },
+    {
+      "name": "B: interfaces stored by poller",
+      "passed": true,
+      "detail": {}
+    },
+    {
+      "name": "B: interfaces imported as ports",
+      "passed": true,
+      "detail": {
+        "status": 201,
+        "created": 3
+      }
+    },
+    {
+      "name": "C: interfaces stored by poller",
+      "passed": true,
+      "detail": {}
+    },
+    {
+      "name": "C: interfaces imported as ports",
+      "passed": true,
+      "detail": {
+        "status": 201,
+        "created": 4
+      }
+    },
+    {
+      "name": "A: discovery completed with both neighbors and no errors",
+      "passed": true,
+      "detail": {
+        "state": "completed",
+        "result": {
+          "sourceDeviceId": "8ff83fdd-a0e2-4a5d-a69e-a837eb35de08",
+          "sourceDeviceName": "QA-Cabling-A",
+          "neighborsFound": [
+            {
+              "ip": "172.28.240.22",
+              "hostname": "QA-Cabling-B",
+              "description": "Synthetic QA neighbor",
+              "sourcePort": "Ethernet1",
+              "localPort": "GigabitEthernet0/1",
+              "remotePort": "Ethernet1",
+              "discoveryMethod": "lldp",
+              "isNew": false,
+              "macAddress": "QA-MAC"
+            },
+            {
+              "ip": "172.28.240.23",
+              "hostname": "QA-Cabling-C",
+              "description": "Synthetic QA neighbor",
+              "sourcePort": "Ethernet2",
+              "localPort": "GigabitEthernet0/3",
+              "remotePort": "Ethernet2",
+              "discoveryMethod": "lldp",
+              "isNew": false,
+              "macAddress": "QA-MAC"
+            }
+          ],
+          "newDevicesCreated": 0,
+          "alreadyKnown": 2,
+          "errors": []
+        }
+      }
+    },
+    {
+      "name": "B: discovery completed with both neighbors and no errors",
+      "passed": true,
+      "detail": {
+        "state": "completed",
+        "result": {
+          "sourceDeviceId": "93697902-342c-48e0-b72e-8c4b4f6ebb8d",
+          "sourceDeviceName": "QA-Cabling-B",
+          "neighborsFound": [
+            {
+              "ip": "172.28.240.21",
+              "hostname": "QA-Cabling-A",
+              "description": "Synthetic QA neighbor",
+              "sourcePort": "GigabitEthernet0/1",
+              "localPort": "Ethernet1",
+              "remotePort": "GigabitEthernet0/1",
+              "discoveryMethod": "lldp",
+              "isNew": false,
+              "macAddress": "QA-MAC",
+              "localPortInferred": true
+            },
+            {
+              "ip": "172.28.240.23",
+              "hostname": "QA-Cabling-C",
+              "description": "Synthetic QA neighbor",
+              "sourcePort": "Ethernet1",
+              "localPort": "Ethernet2",
+              "remotePort": "Ethernet1",
+              "discoveryMethod": "lldp",
+              "isNew": false,
+              "macAddress": "QA-MAC",
+              "localPortInferred": true
+            }
+          ],
+          "newDevicesCreated": 0,
+          "alreadyKnown": 2,
+          "errors": []
+        }
+      }
+    },
+    {
+      "name": "C: discovery completed with both neighbors and no errors",
+      "passed": true,
+      "detail": {
+        "state": "completed",
+        "result": {
+          "sourceDeviceId": "f14f948f-02c6-4a5f-97a0-01af07daf8f7",
+          "sourceDeviceName": "QA-Cabling-C",
+          "neighborsFound": [
+            {
+              "ip": "172.28.240.22",
+              "hostname": "QA-Cabling-B",
+              "description": "Synthetic QA neighbor",
+              "sourcePort": "Ethernet3",
+              "localPort": "Ethernet4",
+              "remotePort": "Ethernet3",
+              "discoveryMethod": "lldp",
+              "isNew": false,
+              "macAddress": "QA-MAC",
+              "localPortInferred": true
+            },
+            {
+              "ip": "172.28.240.21",
+              "hostname": "QA-Cabling-A",
+              "description": "Synthetic QA neighbor",
+              "sourcePort": "GigabitEthernet0/2",
+              "remotePort": "GigabitEthernet0/2",
+              "discoveryMethod": "lldp",
+              "isNew": false,
+              "macAddress": "QA-MAC"
+            }
+          ],
+          "newDevicesCreated": 0,
+          "alreadyKnown": 2,
+          "errors": []
+        }
+      }
+    },
+    {
+      "name": "Topology edges: all six LLDP edges persisted",
+      "passed": true,
+      "detail": {}
+    },
+    {
+      "name": "(a) local-table: local port read from lldpLocPortTable, not inferred",
+      "passed": true,
+      "detail": {
+        "ab": {
+          "localPort": "GigabitEthernet0/1",
+          "localPortInferred": false,
+          "remotePort": "Ethernet1"
+        },
+        "ac": {
+          "localPort": "GigabitEthernet0/3",
+          "localPortInferred": false,
+          "remotePort": "Ethernet2"
+        }
+      }
+    },
+    {
+      "name": "(b) same-index: local port inferred from ifIndex, marked local_port_inferred",
+      "passed": true,
+      "detail": {
+        "ba": {
+          "localPort": "Ethernet1",
+          "localPortInferred": true,
+          "remotePort": "GigabitEthernet0/1"
+        },
+        "bc": {
+          "localPort": "Ethernet2",
+          "localPortInferred": true,
+          "remotePort": "Ethernet1"
+        }
+      }
+    },
+    {
+      "name": "(c) different-index: shifted number resolves to the wrong interface and is marked inferred",
+      "passed": true,
+      "detail": {
+        "localPort": "Ethernet4",
+        "localPortInferred": true,
+        "remotePort": "Ethernet3"
+      }
+    },
+    {
+      "name": "(c) different-index: number matching no interface leaves the local port unknown",
+      "passed": true,
+      "detail": {
+        "localPort": null,
+        "localPortInferred": false,
+        "remotePort": "GigabitEthernet0/2"
+      }
+    },
+    {
+      "name": "Suggestion generation succeeded",
+      "passed": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "(a) local-table link A:Gi0/1<->B:Eth1 suggested with source lldp",
+      "passed": true,
+      "detail": {
+        "suggestions": {
+          "A:GigabitEthernet0/1 <-> B:Ethernet1": "lldp",
+          "A:GigabitEthernet0/3 <-> C:Ethernet2": "lldp",
+          "B:Ethernet2 <-> C:Ethernet1": "lldp_inferred",
+          "B:Ethernet3 <-> C:Ethernet4": "lldp_inferred"
+        }
+      }
+    },
+    {
+      "name": "(a) local-table link A:Gi0/3<->C:Eth2 suggested with source lldp",
+      "passed": true,
+      "detail": {
+        "suggestions": {
+          "A:GigabitEthernet0/1 <-> B:Ethernet1": "lldp",
+          "A:GigabitEthernet0/3 <-> C:Ethernet2": "lldp",
+          "B:Ethernet2 <-> C:Ethernet1": "lldp_inferred",
+          "B:Ethernet3 <-> C:Ethernet4": "lldp_inferred"
+        }
+      }
+    },
+    {
+      "name": "(b) same-index link B:Eth2<->C:Eth1 suggested with source lldp_inferred",
+      "passed": true,
+      "detail": {
+        "suggestions": {
+          "A:GigabitEthernet0/1 <-> B:Ethernet1": "lldp",
+          "A:GigabitEthernet0/3 <-> C:Ethernet2": "lldp",
+          "B:Ethernet2 <-> C:Ethernet1": "lldp_inferred",
+          "B:Ethernet3 <-> C:Ethernet4": "lldp_inferred"
+        }
+      }
+    },
+    {
+      "name": "(c) shifted port number: wrong-port suggestion is lldp_inferred, never lldp",
+      "passed": true,
+      "detail": {
+        "shiftedPortToExistingInterface": "lldp_inferred suggestion on wrong port (B:Ethernet3 <-> C:Ethernet4; real link is B:Ethernet3 <-> C:Ethernet3)",
+        "portMatchingNoInterface": "local_port_unknown"
+      }
+    },
+    {
+      "name": "(c) unknown port number is flagged local_port_unknown/inferred_port_unresolved",
+      "passed": true,
+      "detail": {
+        "unresolved": [
+          {
+            "edgeId": "884d7fba-d973-46d2-912d-4f296c92b8a4",
+            "reason": "local_port_unknown",
+            "inferred": false,
+            "sourceDeviceId": "f14f948f-02c6-4a5f-97a0-01af07daf8f7",
+            "targetDeviceId": "8ff83fdd-a0e2-4a5d-a69e-a837eb35de08",
+            "sourceDeviceName": "QA-Cabling-C",
+            "targetDeviceName": "QA-Cabling-A",
+            "localPort": null,
+            "remotePort": "GigabitEthernet0/2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "(c) the real port C:Ethernet3 never receives an lldp suggestion",
+      "passed": true,
+      "detail": {}
+    },
+    {
+      "name": "(c) lldp-sourced suggestions are exactly the two local-table links",
+      "passed": true,
+      "detail": {
+        "suggestions": {
+          "A:GigabitEthernet0/1 <-> B:Ethernet1": "lldp",
+          "A:GigabitEthernet0/3 <-> C:Ethernet2": "lldp",
+          "B:Ethernet2 <-> C:Ethernet1": "lldp_inferred",
+          "B:Ethernet3 <-> C:Ethernet4": "lldp_inferred"
+        }
+      }
+    },
+    {
+      "name": "(d) link reported from both ends creates exactly one suggestion",
+      "passed": true,
+      "detail": {
+        "count": 1
+      }
+    },
+    {
+      "name": "Exactly four suggestions exist for the lab (L1, L2, L3 and the shifted-port one)",
+      "passed": true,
+      "detail": {
+        "suggestions": {
+          "A:GigabitEthernet0/1 <-> B:Ethernet1": "lldp",
+          "A:GigabitEthernet0/3 <-> C:Ethernet2": "lldp",
+          "B:Ethernet2 <-> C:Ethernet1": "lldp_inferred",
+          "B:Ethernet3 <-> C:Ethernet4": "lldp_inferred"
+        }
+      }
+    },
+    {
+      "name": "Generation counts include these suggestions",
+      "passed": true,
+      "detail": {
+        "edges": 6,
+        "created": 4,
+        "removed": 0
+      }
+    },
+    {
+      "name": "No conflicts reported for lab edges",
+      "passed": true,
+      "detail": {
+        "conflicts": []
+      }
+    },
+    {
+      "name": "Stored run matches generation response",
+      "passed": true,
+      "detail": {
+        "stored": {
+          "edges": 6,
+          "created": 4,
+          "removed": 0
+        }
+      }
+    },
+    {
+      "name": "Approving A:Gi0/1<->B:Eth1 confirms the cable",
+      "passed": true,
+      "detail": {
+        "status": 200,
+        "cable": {
+          "id": "ad3f7f63-86a9-447d-804a-9f8ceefdb63e",
+          "portAId": "684e2b79-a386-4d54-9885-4a51bf0a1b39",
+          "portBId": "46c82174-d402-44b3-bfd6-073bd6476c33",
+          "status": "confirmed",
+          "source": "lldp",
+          "cableType": null,
+          "lengthMeters": null,
+          "color": null,
+          "labelId": null,
+          "notes": null,
+          "createdAt": "2026-12-20T11:37:50.235Z",
+          "updatedAt": "2026-12-20T11:37:50.313Z"
+        }
+      }
+    },
+    {
+      "name": "Rejecting the shifted-port suggestion succeeds",
+      "passed": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "Re-running generation creates nothing new",
+      "passed": true,
+      "detail": {
+        "created": 0,
+        "removed": 0
+      }
+    },
+    {
+      "name": "Re-run has no conflicts for lab edges",
+      "passed": true,
+      "detail": {
+        "conflicts": []
+      }
+    },
+    {
+      "name": "Re-run still flags exactly the unknown-port edge as unmatched",
+      "passed": true,
+      "detail": {
+        "unmatched": [
+          {
+            "edgeId": "884d7fba-d973-46d2-912d-4f296c92b8a4",
+            "reason": "local_port_unknown",
+            "inferred": false,
+            "sourceDeviceId": "f14f948f-02c6-4a5f-97a0-01af07daf8f7",
+            "targetDeviceId": "8ff83fdd-a0e2-4a5d-a69e-a837eb35de08",
+            "sourceDeviceName": "QA-Cabling-C",
+            "targetDeviceName": "QA-Cabling-A",
+            "localPort": null,
+            "remotePort": "GigabitEthernet0/2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Approved link stays a single confirmed cable (no duplicate suggestion)",
+      "passed": true,
+      "detail": {}
+    },
+    {
+      "name": "Rejected suggestion is not suggested again",
+      "passed": true,
+      "detail": {}
+    },
+    {
+      "name": "Untouched suggestions (L2, L3) remain single suggestions",
+      "passed": true,
+      "detail": {}
+    },
+    {
+      "name": "Latest suggestion run matches the re-run counts",
+      "passed": true,
+      "detail": {
+        "latest": {
+          "id": "33e71b15-8993-4b4a-a818-3e271626d5b0",
+          "trigger": "manual",
+          "edges": 6,
+          "created": 0
+        },
+        "runId": "33e71b15-8993-4b4a-a818-3e271626d5b0"
+      }
+    }
+  ]
+}

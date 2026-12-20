@@ -25,6 +25,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "rack.unit.delete": "Remove rack unit",
   "rack.patch_panel.ports": "Generate patch panel ports",
   "rack.import": "Import CSV",
+  "rack.duplicate": "Duplicate rack",
   "maintenance-window.create": "Create maintenance window",
   "maintenance-window.update": "Update maintenance window",
   "maintenance-window.delete": "Delete maintenance window",

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rackSchema } from "../routes/racks.js";
+import { rackSchema, unitSchema, unitUpdateSchema } from "../routes/racks.js";
 import { findUnitConflict, fitsInRack, generatePatchPanelPorts, isUniqueViolation, occupiedMessage, traceCablePath, unitsOverlap, type UnitSpan } from "../services/racks.js";
 
 const span = (startUnit: number, heightUnits: number, face: UnitSpan["face"] = "front", id?: string): UnitSpan => ({ id, startUnit, heightUnits, face });
@@ -15,6 +15,43 @@ describe("Rack unit placement", () => {
     expect(unitsOverlap(span(10, 2, "front"), span(10, 2, "rear"))).toBe(false);
     expect(unitsOverlap(span(10, 2, "both"), span(10, 1, "rear"))).toBe(true);
     expect(unitsOverlap(span(10, 2, "front"), span(11, 1, "both"))).toBe(true);
+  });
+
+  it("keeps full width covering both halves", () => {
+    const base = { startUnit: 10, heightUnits: 1, face: "front" as const };
+    expect(unitsOverlap({ ...base, slot: "full" }, { ...base, slot: "left" })).toBe(true);
+    expect(unitsOverlap({ ...base, slot: "full" }, { ...base, slot: "right" })).toBe(true);
+    expect(unitsOverlap({ ...base, slot: "left" }, { ...base, slot: "full" })).toBe(true);
+    expect(unitsOverlap({ ...base, slot: "left" }, { ...base, slot: "right" })).toBe(false);
+    expect(unitsOverlap({ ...base, slot: "left" }, { ...base, slot: "left" })).toBe(true);
+    expect(unitsOverlap({ ...base, slot: "right" }, { ...base, slot: "right" })).toBe(true);
+  });
+
+  it("combines face and slot intersection", () => {
+    const base = { startUnit: 10, heightUnits: 1 };
+    expect(unitsOverlap({ ...base, face: "front", slot: "left" }, { ...base, face: "rear", slot: "left" })).toBe(false);
+    expect(unitsOverlap({ ...base, face: "front", slot: "left" }, { ...base, face: "rear", slot: "right" })).toBe(false);
+    expect(unitsOverlap({ ...base, face: "both", slot: "left" }, { ...base, face: "front", slot: "right" })).toBe(false);
+    expect(unitsOverlap({ ...base, face: "both", slot: "left" }, { ...base, face: "front", slot: "left" })).toBe(true);
+    expect(unitsOverlap({ ...base, face: "front", slot: "full" }, { ...base, face: "both", slot: "right" })).toBe(true);
+  });
+
+  it("treats omitted slot values as full width", () => {
+    const base = { startUnit: 10, heightUnits: 1, face: "front" as const };
+    expect(unitsOverlap({ ...base }, { ...base, slot: "left" })).toBe(true);
+    expect(unitsOverlap({ ...base, slot: "right" }, { ...base })).toBe(true);
+  });
+
+  it("keeps half-width units free for the other face", () => {
+    expect(unitsOverlap(span(10, 1, "front", undefined), { startUnit: 10, heightUnits: 1, face: "front", slot: "left" })).toBe(true);
+  });
+
+  it("finds conflicts across multi-unit spans of half width", () => {
+    const existing = [{ id: "a", startUnit: 10, heightUnits: 2, face: "front" as const, slot: "right" as const }];
+    expect(findUnitConflict(existing, { startUnit: 11, heightUnits: 1, face: "front", slot: "right" })?.id).toBe("a");
+    expect(findUnitConflict(existing, { startUnit: 11, heightUnits: 1, face: "front", slot: "left" })).toBeUndefined();
+    expect(findUnitConflict(existing, { startUnit: 9, heightUnits: 3, face: "front", slot: "left" })).toBeUndefined();
+    expect(findUnitConflict(existing, { startUnit: 9, heightUnits: 3, face: "front", slot: "full" })?.id).toBe("a");
   });
 
   it("ignores the unit being moved when looking for conflicts", () => {
@@ -137,5 +174,28 @@ describe("Rack schema normalization", () => {
     expect(rackSchema.partial().parse({ room: " Room 1 " })).toEqual({ room: "Room 1" });
     expect(rackSchema.safeParse({ name: "   " }).success).toBe(false);
     expect(rackSchema.partial().safeParse({ name: " " }).success).toBe(false);
+  });
+});
+
+describe("Rack unit schema", () => {
+  it("defaults to a full placement and accepts explicit slots", () => {
+    expect(unitSchema.parse({ kind: "device", deviceId: "f5b1e1e0-0000-4000-8000-000000000001", startUnit: 3 }).slot).toBe("full");
+    expect(unitSchema.parse({ kind: "device", deviceId: "f5b1e1e0-0000-4000-8000-000000000001", startUnit: 3, slot: "left", face: "rear" })).toMatchObject({ slot: "left", face: "rear" });
+    expect(unitSchema.safeParse({ kind: "device", deviceId: "f5b1e1e0-0000-4000-8000-000000000001", startUnit: 3, slot: "middle" }).success).toBe(false);
+  });
+
+  it("accepts the reserved kind like other non-device kinds", () => {
+    const parsed = unitSchema.parse({ kind: "reserved", label: "Reserved space", startUnit: 2 });
+    expect(parsed.kind).toBe("reserved");
+    expect(parsed.slot).toBe("full");
+    expect(parsed.deviceId).toBeUndefined();
+    expect(unitSchema.safeParse({ kind: "reserved", label: "Reserved space", startUnit: 2, deviceId: "f5b1e1e0-0000-4000-8000-000000000001" }).success).toBe(false);
+    expect(unitSchema.safeParse({ kind: "reserved", startUnit: 2 }).success).toBe(false);
+  });
+
+  it("keeps slot optional on unit updates", () => {
+    expect(unitUpdateSchema.safeParse({ startUnit: 4 }).success).toBe(true);
+    expect(unitUpdateSchema.safeParse({ slot: "right" }).success).toBe(true);
+    expect(unitUpdateSchema.safeParse({ slot: "wide" }).success).toBe(false);
   });
 });

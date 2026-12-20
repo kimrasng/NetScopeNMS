@@ -2,17 +2,19 @@ import { findUnitConflict, fitsInRack, occupiedMessage, type RackFace, type Unit
 
 export type ImportKind = "placements" | "cables";
 export type RowStatus = "create" | "skip" | "error";
-export type UnitKind = "device" | "patch_panel" | "pdu" | "blank" | "other";
+export type UnitKind = "device" | "patch_panel" | "pdu" | "blank" | "other" | "reserved";
+export type UnitSlot = "full" | "left" | "right";
 
 export const MAX_IMPORT_ROWS = 5000;
 export const MAX_CSV_LENGTH = 1_000_000;
-export const PLACEMENT_COLUMNS = ["rack", "site", "room", "total_units", "start_unit", "height_units", "face", "kind", "device", "label", "ports"] as const;
+export const PLACEMENT_COLUMNS = ["rack", "site", "room", "total_units", "start_unit", "height_units", "face", "slot", "kind", "device", "label", "ports"] as const;
 export const PLACEMENT_REQUIRED = ["rack", "start_unit"] as const;
 export const CABLE_COLUMNS = ["a_device", "a_port", "b_device", "b_port", "cable_type", "color", "label_id", "length_m"] as const;
 export const CABLE_REQUIRED = ["a_device", "a_port", "b_device", "b_port"] as const;
 
-const UNIT_KINDS: readonly UnitKind[] = ["device", "patch_panel", "pdu", "blank", "other"];
+const UNIT_KINDS: readonly UnitKind[] = ["device", "patch_panel", "pdu", "blank", "other", "reserved"];
 const FACES: readonly RackFace[] = ["front", "rear", "both"];
+const SLOTS: readonly string[] = ["full", "left", "right"];
 
 // ─── CSV parsing ─────────────────────────────────────
 
@@ -171,6 +173,7 @@ export interface UnitSnapshot {
   startUnit: number;
   heightUnits: number;
   face: RackFace;
+  slot: UnitSlot;
 }
 
 export interface PlacementSnapshot {
@@ -196,6 +199,7 @@ export interface PlacementAction {
   startUnit: number;
   heightUnits: number;
   face: RackFace;
+  slot: UnitSlot;
   ports: number | null;
 }
 
@@ -225,7 +229,7 @@ export function planPlacements(rows: CsvRow[], snapshot: PlacementSnapshot): Pla
   const spansByRack = new Map<string, UnitSpan[]>();
   const placed = new Map<string, string>();
   for (const unit of snapshot.units) {
-    spansByRack.set(unit.rackId, [...(spansByRack.get(unit.rackId) ?? []), { id: unit.id, startUnit: unit.startUnit, heightUnits: unit.heightUnits, face: unit.face }]);
+    spansByRack.set(unit.rackId, [...(spansByRack.get(unit.rackId) ?? []), { id: unit.id, startUnit: unit.startUnit, heightUnits: unit.heightUnits, face: unit.face, slot: unit.slot }]);
     if (unit.deviceId) placed.set(unit.deviceId, "a rack");
   }
 
@@ -248,6 +252,8 @@ export function planPlacements(rows: CsvRow[], snapshot: PlacementSnapshot): Pla
     if (!UNIT_KINDS.includes(kind)) { fail(`kind must be one of ${UNIT_KINDS.join(", ")}`); continue; }
     const face = (v.face || "front").toLowerCase() as RackFace;
     if (!FACES.includes(face)) { fail(`face must be one of ${FACES.join(", ")}`); continue; }
+    const slot = (v.slot || "full").toLowerCase() as UnitSlot;
+    if (!SLOTS.includes(slot)) { fail(`slot must be one of ${SLOTS.join(", ")}`); continue; }
     const startUnit = wholeNumber(v.start_unit ?? "");
     if (startUnit === null || startUnit < 1) { fail("start_unit must be a whole number of at least 1"); continue; }
     const heightUnits = v.height_units ? wholeNumber(v.height_units) : 1;
@@ -284,7 +290,7 @@ export function planPlacements(rows: CsvRow[], snapshot: PlacementSnapshot): Pla
       }
     }
 
-    const span: UnitSpan = { startUnit, heightUnits, face };
+    const span: UnitSpan = { startUnit, heightUnits, face, slot };
     if (!fitsInRack(span, state.totalUnits)) { fail(`Placement exceeds the rack height of ${state.totalUnits}U`); continue; }
 
     let deviceId: string | null = null;
@@ -309,7 +315,7 @@ export function planPlacements(rows: CsvRow[], snapshot: PlacementSnapshot): Pla
     if (deviceId) placed.set(deviceId, `line ${row.line}`);
     plan.push({
       line: row.line, status: "create", data: v,
-      action: { rackKey: key, rackId: state.id, kind, deviceId, label, startUnit, heightUnits, face, ports },
+      action: { rackKey: key, rackId: state.id, kind, deviceId, label, startUnit, heightUnits, face, slot, ports },
     });
   }
   return { rows: plan, newRacks, racksToCreate };

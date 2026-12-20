@@ -1,0 +1,2 @@
+ALTER TABLE "rack_units" ADD COLUMN "slot" varchar(10) DEFAULT 'full' NOT NULL;--> statement-breakpoint
+ALTER TABLE "rack_units" ADD CONSTRAINT "rack_units_slot_check" CHECK ("rack_units"."slot" in ('full', 'left', 'right'));

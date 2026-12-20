@@ -64,6 +64,13 @@
       "when": 1797523555596,
       "tag": "0008_rack_cable_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797763091193,
+      "tag": "0009_rack_slot_layout",
+      "breakpoints": true
     }
   ]
 }

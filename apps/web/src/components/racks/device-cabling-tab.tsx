@@ -23,7 +23,8 @@ export function DeviceRackLocation({ deviceId }: { deviceId: string }) {
   if (loading && !data) return <>…</>;
   const placement = data?.data;
   if (!placement) return <>{t("Not placed in a rack")}</>;
-  return <Link href={`/racks/${placement.rackId}`}>{rackLocationText(placement)}</Link>;
+  const slot = placement.slot && placement.slot !== "full" ? ` · ${t(`rackSlot.${placement.slot}`)}` : "";
+  return <Link href={`/racks/${placement.rackId}`}>{rackLocationText(placement)}{slot}</Link>;
 }
 
 export function DeviceCablingTab({ deviceId }: { deviceId: string }) {

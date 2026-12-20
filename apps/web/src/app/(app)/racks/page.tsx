@@ -17,6 +17,7 @@ import Box from "@cloudscape-design/components/box";
 import ProgressBar from "@cloudscape-design/components/progress-bar";
 import { useCollection } from "@cloudscape-design/collection-hooks";
 import TextFilter from "@cloudscape-design/components/text-filter";
+import { DuplicateRackDialog } from "@/components/racks/duplicate-rack-dialog";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
@@ -36,6 +37,7 @@ export default function RacksPage() {
   const { data, loading, error, refetch } = useApi<{ data: Rack[] }>("/api/racks");
   const [editing, setEditing] = useState<RackForm | null>(null);
   const [deleting, setDeleting] = useState<Rack | null>(null);
+  const [duplicating, setDuplicating] = useState<Rack | null>(null);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
   const [nameError, setNameError] = useState("");
@@ -73,7 +75,7 @@ export default function RacksPage() {
         { id: "room", header: t("Room"), sortingField: "room", cell: rack => rack.room ?? "—" },
         { id: "usage", header: t("Space used"), cell: rack => <SpaceBetween size="xxxs"><ProgressBar value={Math.min(100, Math.round(((rack.usedUnits ?? 0) / rack.totalUnits) * 100))} variant="standalone" ariaLabel={`${rack.usedUnits ?? 0} / ${rack.totalUnits}U`} /><Box variant="small" color="text-body-secondary">{`${rack.usedUnits ?? 0} / ${rack.totalUnits}U`}</Box></SpaceBetween> },
         { id: "devices", header: t("Devices"), cell: rack => rack.deviceCount ?? 0 },
-        ...(manage ? [{ id: "actions", header: t("common.actions"), cell: (rack: Rack) => <SpaceBetween direction="horizontal" size="s"><Button variant="inline-link" onClick={() => open({ id: rack.id, name: rack.name, site: rack.site ?? "", room: rack.room ?? "", totalUnits: String(rack.totalUnits), descendingUnits: rack.descendingUnits, notes: rack.notes ?? "" })}>{t("common.edit")}</Button><Button variant="inline-link" onClick={() => { setFormError(""); setDeleting(rack); }}>{t("common.delete")}</Button></SpaceBetween> }] : []),
+        ...(manage ? [{ id: "actions", header: t("common.actions"), cell: (rack: Rack) => <SpaceBetween direction="horizontal" size="s"><Button variant="inline-link" onClick={() => open({ id: rack.id, name: rack.name, site: rack.site ?? "", room: rack.room ?? "", totalUnits: String(rack.totalUnits), descendingUnits: rack.descendingUnits, notes: rack.notes ?? "" })}>{t("common.edit")}</Button><Button variant="inline-link" onClick={() => setDuplicating(rack)}>{t("Duplicate rack")}</Button><Button variant="inline-link" onClick={() => { setFormError(""); setDeleting(rack); }}>{t("common.delete")}</Button></SpaceBetween> }] : []),
       ]} />
     <Modal visible={!!editing} onDismiss={() => setEditing(null)} header={t(editing?.id ? "Edit rack" : "Create rack")} footer={<SpaceBetween direction="horizontal" size="xs"><Button variant="link" disabled={busy} onClick={() => setEditing(null)}>{t("common.cancel")}</Button><Button loading={busy} variant="primary" onClick={save}>{t("Save rack")}</Button></SpaceBetween>}>
       {editing && <Form errorText={formError}><SpaceBetween size="m">
@@ -86,5 +88,6 @@ export default function RacksPage() {
       </SpaceBetween></Form>}
     </Modal>
     <Modal visible={!!deleting} header={t("Delete rack")} onDismiss={() => setDeleting(null)} footer={<SpaceBetween direction="horizontal" size="xs"><Button variant="link" onClick={() => setDeleting(null)}>{t("common.cancel")}</Button><Button loading={busy} variant="primary" onClick={remove}>{t("common.delete")}</Button></SpaceBetween>}><SpaceBetween size="m">{formError && <Alert type="error">{formError}</Alert>}<Box variant="strong">{deleting?.name}</Box><Box>{t("Delete this rack? Placements, patch panel ports and their cables are removed. Devices remain available.")}</Box></SpaceBetween></Modal>
+    {duplicating && <DuplicateRackDialog visible={!!duplicating} onDismiss={() => setDuplicating(null)} rack={duplicating} onDuplicated={() => { setDuplicating(null); void refetch(); }} />}
   </SpaceBetween></ContentLayout>;
 }

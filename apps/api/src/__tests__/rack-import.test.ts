@@ -8,7 +8,7 @@ const rows = (...items: Record<string, string>[]): CsvRow[] => items.map((values
 
 const baseSnapshot = (): PlacementSnapshot => ({
   racks: [{ id: "r1", name: "A1", site: "HQ", room: "DC1", totalUnits: 10 }],
-  units: [{ id: "u1", rackId: "r1", deviceId: "d-placed", startUnit: 5, heightUnits: 2, face: "front" }],
+  units: [{ id: "u1", rackId: "r1", deviceId: "d-placed", startUnit: 5, heightUnits: 2, face: "front", slot: "full" }],
   devices: [
     { id: "d1", name: "sw-1", ip: "10.0.0.1" },
     { id: "d2", name: "sw-2", ip: "10.0.0.2" },
@@ -63,6 +63,11 @@ describe("parseCsvTable", () => {
 
   it("selects the column set by import kind", () => {
     expect(parseImportCsv("cables", "a_device,a_port\n").error).toMatch(/b_device, b_port/);
+  });
+
+  it("recognizes the optional slot column for placements", () => {
+    expect(parseImportCsv("placements", "rack,start_unit,slot\nA1,1,left\n").rows).toEqual([{ line: 2, values: { rack: "A1", start_unit: "1", slot: "left" } }]);
+    expect(parseImportCsv("placements", "rack,start_unit\nA1,1\n").rows).toEqual([{ line: 2, values: { rack: "A1", start_unit: "1" } }]);
   });
 });
 
@@ -128,6 +133,43 @@ describe("planPlacements", () => {
       { ...base, start_unit: "3", kind: "pdu", label: "pdu" },
     ), baseSnapshot());
     expect(plan.rows[1].message).toBe("Unit 3 is already occupied by line 2");
+  });
+
+  it("defaults an omitted slot column to full and accepts explicit halves", () => {
+    const base = { rack: "A1", site: "HQ", room: "DC1", face: "front" };
+    const plan = planPlacements(rows(
+      { ...base, start_unit: "1", device: "sw-1" },
+      { ...base, start_unit: "2", device: "sw-2", slot: "Left" },
+    ), baseSnapshot());
+    expect(plan.rows.map(row => row.status)).toEqual(["create", "create"]);
+    expect(plan.rows[0].action?.slot).toBe("full");
+    expect(plan.rows[1].action?.slot).toBe("left");
+  });
+
+  it("lets left and right coexist on the same unit and face", () => {
+    const base = { rack: "A1", site: "HQ", room: "DC1", face: "front", start_unit: "4", kind: "pdu" };
+    const plan = planPlacements(rows(
+      { ...base, label: "left pdu", slot: "left" },
+      { ...base, label: "right pdu", slot: "right" },
+    ), baseSnapshot());
+    expect(plan.rows.map(row => row.status)).toEqual(["create", "create"]);
+  });
+
+  it("rejects overlapping halves and honors database slots", () => {
+    const base = { rack: "A1", site: "HQ", room: "DC1", face: "front" };
+    const plan = planPlacements(rows(
+      { ...base, start_unit: "7", kind: "pdu", label: "a", slot: "left" },
+      { ...base, start_unit: "7", kind: "pdu", label: "b", slot: "full" },
+      { ...base, start_unit: "7", kind: "pdu", label: "c", slot: "right" },
+      { ...base, start_unit: "7", kind: "pdu", label: "d", slot: "right" },
+    ), baseSnapshot());
+    expect(plan.rows.map(row => row.status)).toEqual(["create", "error", "create", "error"]);
+    expect(plan.rows.map(row => row.message)).toEqual([undefined, "Unit 7 is already occupied by line 2", undefined, "Unit 7 is already occupied by line 4"]);
+  });
+
+  it("rejects an unknown slot value", () => {
+    const plan = planPlacements(rows({ rack: "A1", site: "HQ", room: "DC1", start_unit: "1", device: "sw-1", slot: "wide" }), baseSnapshot());
+    expect(plan.rows[0]).toMatchObject({ status: "error", message: "slot must be one of full, left, right" });
   });
 
   it("does not let error rows occupy space", () => {

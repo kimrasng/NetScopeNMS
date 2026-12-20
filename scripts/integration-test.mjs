@@ -23,10 +23,14 @@ function redact(value) {
   return value;
 }
 async function request(path, method = 'GET', body, token) {
-  const r = await fetch(base + path, { method, headers: { ...(body !== undefined ? {'Content-Type':'application/json'} : {}), ...(token ? {Authorization: `Bearer ${token}`} : {}) }, ...(body !== undefined ? {body:JSON.stringify(body)} : {}) });
-  const text = await r.text();
-  let data; try { data = JSON.parse(text); } catch { data = text; }
-  return {status:r.status, data};
+  for (let attempt = 0; ; attempt += 1) {
+    const r = await fetch(base + path, { method, headers: { ...(body !== undefined ? {'Content-Type':'application/json'} : {}), ...(token ? {Authorization: `Bearer ${token}`} : {}) }, ...(body !== undefined ? {body:JSON.stringify(body)} : {}) });
+    // The unchanged production rate limit (200/min) can trip across back-to-back suites; wait for the window.
+    if (r.status === 429 && attempt < 8) { await delay(10000); continue; }
+    const text = await r.text();
+    let data; try { data = JSON.parse(text); } catch { data = text; }
+    return {status:r.status, data};
+  }
 }
 function check(name, actual, predicate, expected) {
   const passed = Boolean(predicate(actual));
@@ -149,6 +153,74 @@ check('Bodyless dashboard duplicate works',await request(`/api/dashboards/${dash
 check('Dashboard edits persist configured widgets',await request(`/api/dashboards/${dashboards.data.id}`,'PUT',{name:'QA Widgets Dashboard',isDefault:true,widgets:[{widgetType:'text',config:{title:'QA Notes',text:'Verified widget content'},gridPosition:{colSpan:12,order:0}},{widgetType:'metric',config:{deviceId:a.id,metric:'cpu'},gridPosition:{colSpan:6,order:1}}]},admin),r=>r.status===200,'200');
 check('Default dashboard is a working route',await request('/api/dashboards/default','GET',undefined,admin),r=>r.status===200&&r.data.dashboard.id===dashboards.data.id&&r.data.dashboard.widgets.length===2,'default with 2 widgets');
 check('Unsupported dashboard widget rejected',await request('/api/dashboards','POST',{name:'QA Invalid Widget',widgets:[{widgetType:'unsupported'}]},admin),r=>r.status===400,'400');
+// ─── PR-F racks: full/left/right slots, unit moves and rack duplication ───
+const slotRack=(await request('/api/racks','POST',{name:'QA Slot Rack',site:'PRF',room:'F1',totalUnits:8},admin)).data;
+check('Restricted operator cannot create racks',await request('/api/racks','POST',{name:'QA Denied Rack'},operator.token),r=>r.status===403&&r.data.error==='Full scope required','403 full scope');
+check('Rack create works',slotRack,r=>r.name==='QA Slot Rack'&&r.totalUnits===8,'rack row');
+async function placeUnit(body,token=admin){return request(`/api/racks/${slotRack.id}/units`,'POST',body,token);}
+const leftU2=await placeUnit({kind:'device',deviceId:a.id,startUnit:2,slot:'left',face:'front'});
+const leftUnitId=leftU2.data.id;
+check('Half-width left placement persists its slot',await request(`/api/racks/${slotRack.id}`,'GET',undefined,admin),r=>r.data.units.some(u=>u.slot==='left'&&u.startUnit===2&&u.kind==='device'&&u.deviceName==='QA Router A'),'left unit kept');
+check('Right half coexists with left on the same U and face',await placeUnit({kind:'pdu',label:'Right PDU',startUnit:2,slot:'right',face:'front'}),r=>r.status===201,'201 coexistence');
+const matrixCalls=[await placeUnit({kind:'pdu',label:'Full U2 front',startUnit:2,slot:'full',face:'front'}),await placeUnit({kind:'pdu',label:'Left U2 again',startUnit:2,slot:'left',face:'front'}),await placeUnit({kind:'pdu',label:'Right U2 again',startUnit:2,slot:'right',face:'front'}),await placeUnit({kind:'pdu',label:'Full U2 both faces',startUnit:2,slot:'full',face:'both'})];
+check('Slot conflict matrix: both halves occupied, any overlap rejected',matrixCalls,r=>r[0].status===409&&r[1].status===409&&r[2].status===409&&r[3].status===409,'409/409/409/409');
+check('Sides are independent per face',await placeUnit({kind:'pdu',label:'Rear half',startUnit:2,slot:'right',face:'rear'}),r=>r.status===201,'201 rear half');
+const multiFull=await placeUnit({kind:'pdu',label:'Multi full',startUnit:5,heightUnits:2,slot:'full',face:'front'});
+const multiClash=await placeUnit({kind:'pdu',label:'Multi left clash',startUnit:6,slot:'left',face:'front'});
+const multiFree=await placeUnit({kind:'pdu',label:'Multi left free',startUnit:7,slot:'left',face:'front'});
+check('Multi-unit full spans cover both halves across their range',await Promise.all([multiFull,multiClash,multiFree]),r=>r[0].status===201&&r[1].status===409&&r[2].status===201,'201/409/201');
+check('Placement beyond rack height is rejected',await placeUnit({kind:'pdu',label:'Too tall',startUnit:8,heightUnits:2,face:'front'}),r=>r.status===400&&r.data.error==='Placement exceeds the rack height of 8U','400 height');
+const moved=(await request(`/api/racks/units/${leftUnitId}`,'PUT',{startUnit:1},admin)).data;
+check('Unit move keeps face and slot when only start_unit changes',await request(`/api/racks/${slotRack.id}`,'GET',undefined,admin),r=>{const u=r.data.units.find(x=>x.id===leftUnitId);return moved.startUnit===1&&u.slot==='left'&&u.face==='front'&&u.startUnit===1;},'moved to U1');
+const reservedUnit=(await placeUnit({kind:'reserved',label:'Reserved space',startUnit:3,slot:'full',face:'front'})).data;
+check('Reserved kind is placeable and stored',reservedUnit,r=>r.kind==='reserved'&&r.slot==='full','201 reserved');
+const moveConflict=await request(`/api/racks/units/${leftUnitId}`,'PUT',{startUnit:3},admin);
+check('Moving into occupied space reports the occupied U',moveConflict,r=>r.status===409&&r.data.error==='Unit 3 is already occupied','409 occupied message');
+check('Unit update without slot keeps the current slot',await request(`/api/racks/units/${leftUnitId}`,'PUT',{startUnit:4},admin),r=>r.status===200&&r.data.slot==='left','slot preserved');
+const [raceWin,raceLose]=await Promise.all([
+  placeUnit({kind:'pdu',label:'Race Winner',startUnit:7,slot:'right',face:'front'}),
+  placeUnit({kind:'pdu',label:'Race Loser',startUnit:7,slot:'right',face:'front'}),
+]);
+check('Concurrent placements of one free half admit exactly one',await Promise.all([raceWin,raceLose]),r=>[r[0].status,r[1].status].sort((a,b)=>a-b).join('/')==='201/409'&&r[0].status!==r[1].status,'one 201, one 409');
+const csvConflict='rack,site,room,start_unit,face,slot,kind,device,label\nQA Slot Rack,PRF,F1,3,front,left,pdu,,CSV Clash\nQA Slot Rack,PRF,F1,1,front,right,pdu,,CSV Right\n';
+const csvPreview=await request('/api/rack-import/preview','POST',{kind:'placements',csv:csvConflict},admin);
+const csvRejected=await request('/api/rack-import/commit','POST',{kind:'placements',csv:csvConflict},admin);
+check('CSV slot column detects half-slot clashes and free halves',await Promise.all([csvPreview,csvRejected]),r=>r[0].status===200&&r[0].data.summary.error===1&&r[0].data.summary.create===1&&r[0].data.rows[0].message==='Unit 3 is already occupied'&&r[1].status===409&&r[1].data.error==='The import contains errors. Run Preview again to review them.','30 line conflict, 31 line free');
+const csvDefault='rack,site,room,start_unit,face,kind,device,label\nQA Slot Rack,PRF,F1,1,rear,pdu,,CSV Rear Full\n';
+const csvDefaultCommit=await request('/api/rack-import/commit','POST',{kind:'placements',csv:csvDefault},admin);
+check('CSV rows without a slot column import as full placements',csvDefaultCommit,r=>r.status===200&&r.data.created===1,'created 1 default full');
+// ─── PR-F racks: duplication keeps passives and pairs, managed seats become reservations, no cables ───
+const panelUnit=(await placeUnit({kind:'patch_panel',label:'PP',startUnit:1,slot:'full',face:'front'})).data;
+check('Patch panel ports come in paired front/rear rows',await request(`/api/racks/units/${panelUnit.id}/patch-panel-ports`,'POST',{count:2},admin),r=>r.status===201&&r.data.created===4,'created 4 ports');
+check('Managed second device placement',await placeUnit({kind:'device',deviceId:b.id,startUnit:8,slot:'full',face:'front'}),r=>r.status===201,'201');
+const cableCsv='a_device,a_port,b_device,b_port,label_id\npanel:PP,1F,QA Switch B,Gi1,PRF-CABLE\n';
+const cableCommit=await request('/api/rack-import/commit','POST',{kind:'cables',csv:cableCsv},admin);
+check('In-rack cable exists before duplication',cableCommit,r=>r.status===200&&r.data.created===1,'in-rack cable created');
+const dup=(await request(`/api/racks/${slotRack.id}/duplicate`,'POST',{name:'QA Slot Rack Copy'},admin)).data;
+check('Rack duplicate copies units, ports and no cables',dup,r=>r.rack&&typeof r.units==='number'&&r.units===10&&r.ports===4&&r.cables===0,'duplicate summary with cables 0');
+const dupDetail=await request(`/api/racks/${dup.rack.id}`,'GET',undefined,admin);
+check('Duplicated managed devices become anonymous reservations',dupDetail,r=>{
+  const reserved=r.data.units.filter(u=>u.kind==='reserved');
+  return reserved.length===3
+    && [4,8].every(start=>reserved.some(u=>u.startUnit===start&&u.label===null&&u.deviceId===null&&u.deviceName===null))
+    && reserved.some(u=>u.startUnit===3&&u.label==='Reserved space'&&r.data.units.every(x=>x.deviceId===null));
+},'manual reservation keeps its label, converted seats are anonymous');
+check('Duplicated passives keep labels and geometry',dupDetail,r=>r.data.units.some(u=>u.kind==='patch_panel'&&u.label==='PP'&&u.startUnit===1&&u.slot==='full')&&r.data.units.some(u=>u.kind==='pdu'&&u.label==='Right PDU'&&u.slot==='right')&&r.data.units.some(u=>u.kind==='pdu'&&u.label==='CSV Rear Full'&&u.face==='rear'),'labels preserved');
+const originalDetail=await request(`/api/racks/${slotRack.id}`,'GET',undefined,admin);
+check('Original rack keeps its managed placements and reservations',originalDetail,r=>r.data.units.some(u=>u.deviceId===a.id&&u.slot==='left')&&r.data.units.some(u=>u.deviceId===b.id&&u.slot==='full')&&r.data.units.some(u=>u.kind==='reserved'&&u.label==='Reserved space'),'original untouched');
+const newPortIds=(await db`select id from device_ports where rack_unit_id in (select id from rack_units where rack_id=${dup.rack.id} and kind='patch_panel')`).map(r=>r.id);
+const newCables=await db`select id from cables where port_a_id = any(${newPortIds}) or port_b_id = any(${newPortIds})`;
+const pairRows=await db`select count(*)::int as n, count(paired_port_id)::int as paired from device_ports where id = any(${newPortIds})`;
+check('Duplicated panel carries ports with front/rear pairs inside the copy',pairRows,r=>r.length===1&&r[0].n===4&&r[0].paired===4,'4 duplicated ports all paired');
+check('No cable record references duplicated panel ports',newCables,r=>r.length===0,'0 cables through copied panel');
+const oldPairCount=await db`select count(*)::int as n from device_ports p join device_ports q on q.id = p.paired_port_id where p.rack_unit_id = ${panelUnit.id}`;
+const originalCables=await db`select count(*)::int as n from cables c join device_ports p on p.id = c.port_a_id or p.id = c.port_b_id where p.rack_unit_id = ${panelUnit.id}`;
+const newPairsOk=await db`select count(*)::int as n from device_ports p join device_ports q on q.id = p.paired_port_id where p.id = any(${newPortIds}) and q.id = any(${newPortIds})`;
+check('Front/rear pairs re-map to the copy ports only',await Promise.all([oldPairCount,newPairsOk]),r=>r[0][0].n===4&&r[1][0].n===4,'4 old pairs intact and 4 new internal pairs');
+check('The original cable through the original panel remains',originalCables,r=>r.length===1&&r[0].n===1,'1 original cable preserved');
+const dupConflict=await request(`/api/racks/${slotRack.id}/duplicate`,'POST',{name:'QA Slot Rack Copy'},admin);
+check('Duplicate name must stay unique in site and room',dupConflict,r=>r.status===409&&r.data.error==='A rack with this name already exists in the same site and room','409 duplicate name');
+check('Duplicate still writes an audit trail',await request('/api/audit-logs?limit=100','GET',undefined,admin),r=>r.data.data.some(e=>e.action==='rack.duplicate'&&e.resourceId===dup.rack.id&&e.details.cables===0),'rack.duplicate audit');
 check('Topology position API works',await request('/api/topology/positions','PUT',[{deviceId:a.id,x:10,y:20}],admin),r=>r.status===200&&r.data.data[0].x===10,'200 stored position');
 check('Metrics query works',await request(`/api/metrics?deviceId=${a.id}&metric=cpu&bucket=5%20minutes`,'GET',undefined,admin),r=>r.status===200&&r.data.data.length>0,'200 metrics');
 check('Anomaly API detects fixture outlier',await request(`/api/metrics/anomalies?deviceId=${a.id}&metric=cpu`,'GET',undefined,admin),r=>r.status===200&&r.data.data.some(x=>x.is_anomaly),'200 outlier present');

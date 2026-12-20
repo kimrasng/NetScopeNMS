@@ -16,14 +16,14 @@ export interface ImportPreview {
 }
 
 export const importColumns: Record<ImportKind, string[]> = {
-  placements: ["rack", "site", "room", "total_units", "start_unit", "height_units", "face", "kind", "device", "label", "ports"],
+  placements: ["rack", "site", "room", "total_units", "start_unit", "height_units", "face", "slot", "kind", "device", "label", "ports"],
   cables: ["a_device", "a_port", "b_device", "b_port", "cable_type", "color", "label_id", "length_m"],
 };
 
 const examples: Record<ImportKind, string[][]> = {
   placements: [
-    ["A1", "HQ", "DC1", "42", "1", "1", "front", "device", "sw-core-1", "", ""],
-    ["A1", "HQ", "DC1", "", "2", "1", "front", "patch_panel", "", "PP1", "24"],
+    ["A1", "HQ", "DC1", "42", "1", "1", "front", "full", "device", "sw-core-1", "", ""],
+    ["A1", "HQ", "DC1", "", "2", "1", "front", "full", "patch_panel", "", "PP1", "24"],
   ],
   cables: [
     ["sw-core-1", "Gi1/0/1", "panel:PP1", "1F", "cat6", "blue", "C-0001", "2"],

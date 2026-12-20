@@ -1,12 +1,13 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { and, eq, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { racks, rackUnits, devices, devicePorts } from "@netpulse/shared";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { assertDeviceAccess, HttpError } from "../services/access.js";
 import { bodySchema } from "../services/contracts.js";
-import { DUPLICATE_RACK_MESSAGE, findUnitConflict, fitsInRack, occupiedMessage, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace } from "../services/racks.js";
-import { rackVisible, visibleDeviceCount } from "../services/rack-access.js";
+import { DUPLICATE_RACK_MESSAGE, findUnitConflict, fitsInRack, occupiedMessage, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace, type RackSlot } from "../services/racks.js";
+import { assertRackVisible, rackVisible, visibleDeviceCount } from "../services/rack-access.js";
 import { logAudit } from "./audit-logs.js";
 
 const optionalText = z.string().max(255).nullable().optional().transform(value => {
@@ -21,15 +22,17 @@ export const rackSchema = z.object({
   descendingUnits: z.boolean().default(false),
   notes: z.string().max(2000).nullable().optional(),
 });
-const unitKindSchema = z.enum(["device", "patch_panel", "pdu", "blank", "other"]);
+const unitKindSchema = z.enum(["device", "patch_panel", "pdu", "blank", "other", "reserved"]);
 const faceSchema = z.enum(["front", "rear", "both"]);
-const unitSchema = z.object({
+const slotSchema = z.enum(["full", "left", "right"]);
+export const unitSchema = z.object({
   kind: unitKindSchema.default("device"),
   deviceId: z.string().uuid().nullable().optional(),
   label: z.string().max(255).nullable().optional(),
   startUnit: z.number().int().min(1),
   heightUnits: z.number().int().min(1).max(100).default(1),
   face: faceSchema.default("front"),
+  slot: slotSchema.default("full"),
   notes: z.string().max(2000).nullable().optional(),
 }).superRefine((unit, ctx) => {
   if (unit.kind === "device" && !unit.deviceId) ctx.addIssue({ code: "custom", path: ["deviceId"], message: "deviceId is required for device units" });
@@ -41,8 +44,11 @@ const unitUpdateSchema = z.object({
   startUnit: z.number().int().min(1).optional(),
   heightUnits: z.number().int().min(1).max(100).optional(),
   face: faceSchema.optional(),
+  slot: slotSchema.optional(),
   notes: z.string().max(2000).nullable().optional(),
 });
+export { unitUpdateSchema };
+const duplicateSchema = z.object({ name: z.string().trim().min(1).max(255) });
 const panelPortsSchema = z.object({ count: z.number().int().min(1).max(96), portType: z.string().min(1).max(30).default("rj45") });
 
 type Tx = Parameters<Parameters<FastifyInstance["db"]["transaction"]>[0]>[0];
@@ -62,10 +68,10 @@ async function lockRack(tx: Tx, rackId: string) {
   return rack;
 }
 
-async function assertPlacement(tx: Tx, rack: typeof racks.$inferSelect, span: { id?: string; startUnit: number; heightUnits: number; face: RackFace }) {
+async function assertPlacement(tx: Tx, rack: typeof racks.$inferSelect, span: { id?: string; startUnit: number; heightUnits: number; face: RackFace; slot?: RackSlot }) {
   if (!fitsInRack(span, rack.totalUnits)) throw new HttpError(400, `Placement exceeds the rack height of ${rack.totalUnits}U`);
-  const existing = await tx.select({ id: rackUnits.id, startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face, label: rackUnits.label }).from(rackUnits).where(eq(rackUnits.rackId, rack.id));
-  const conflict = findUnitConflict(existing.map(unit => ({ ...unit, face: unit.face as RackFace })), span);
+  const existing = await tx.select({ id: rackUnits.id, startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face, slot: rackUnits.slot, label: rackUnits.label }).from(rackUnits).where(eq(rackUnits.rackId, rack.id));
+  const conflict = findUnitConflict(existing.map(unit => ({ ...unit, face: unit.face as RackFace, slot: unit.slot as RackSlot })), span);
   if (conflict) throw new HttpError(409, occupiedMessage(conflict));
 }
 
@@ -92,7 +98,7 @@ export async function rackRoutes(app: FastifyInstance) {
     await assertDeviceAccess(request, deviceId);
     const [placement] = await app.db.select({
       unitId: rackUnits.id, rackId: racks.id, rackName: racks.name, site: racks.site, room: racks.room,
-      startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face, totalUnits: racks.totalUnits,
+      startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face, slot: rackUnits.slot, totalUnits: racks.totalUnits,
     }).from(rackUnits).innerJoin(racks, eq(racks.id, rackUnits.rackId)).where(eq(rackUnits.deviceId, deviceId));
     return { data: placement ?? null };
   });
@@ -103,7 +109,7 @@ export async function rackRoutes(app: FastifyInstance) {
     if (!rack) throw new HttpError(404, "Rack not found");
     const rows = await app.db.select({
       id: rackUnits.id, rackId: rackUnits.rackId, deviceId: rackUnits.deviceId, kind: rackUnits.kind, label: rackUnits.label,
-      startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face, notes: rackUnits.notes,
+      startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face, slot: rackUnits.slot, notes: rackUnits.notes,
       deviceName: devices.name, deviceIp: devices.ip, deviceType: devices.type, deviceStatus: devices.status,
       portCount: sql<number>`(select count(*) from ${devicePorts} where ${devicePorts.rackUnitId} = ${rackUnits.id} or (${rackUnits.deviceId} is not null and ${devicePorts.deviceId} = ${rackUnits.deviceId}))`.mapWith(Number),
     }).from(rackUnits).leftJoin(devices, eq(devices.id, rackUnits.deviceId)).where(eq(rackUnits.rackId, id)).orderBy(rackUnits.startUnit);
@@ -120,6 +126,57 @@ export async function rackRoutes(app: FastifyInstance) {
     const [rack] = await app.db.insert(racks).values(body).returning().catch(rethrowDuplicateRack);
     await logAudit(app.db, { userId: request.userId, action: "rack.create", resource: "rack", resourceId: rack.id, details: body, ipAddress: request.ip }, request);
     return reply.code(201).send(rack);
+  });
+
+  // Duplicates a rack inside one transaction: passives and reservations keep their label and notes,
+  // managed placements become anonymous reservations, patch panel ports keep their front/rear pairs,
+  // and no cable record is ever copied.
+  app.post("/:id/duplicate", { preHandler: [requireRole("super_admin", "admin", "operator")] }, async (request, reply) => {
+    requireFullScope(request);
+    const { id } = request.params as { id: string };
+    const body = duplicateSchema.parse(request.body);
+    await assertRackVisible(request, id);
+    const result = await app.db.transaction(async tx => {
+      const source = await lockRack(tx, id);
+      const sourceUnits = await tx.select().from(rackUnits).where(eq(rackUnits.rackId, source.id)).orderBy(rackUnits.startUnit);
+      const [created] = await tx.insert(racks).values({
+        name: body.name, site: source.site, room: source.room, totalUnits: source.totalUnits,
+        descendingUnits: source.descendingUnits, notes: source.notes,
+      }).returning().catch(rethrowDuplicateRack);
+      const unitIdBy = new Map<string, string>();
+      const unitValues: (typeof rackUnits.$inferInsert)[] = [];
+      for (const unit of sourceUnits) {
+        const newId = randomUUID();
+        unitIdBy.set(unit.id, newId);
+        const managed = unit.deviceId !== null || unit.kind === "device";
+        unitValues.push({
+          id: newId, rackId: created.id, deviceId: null,
+          kind: managed ? "reserved" : unit.kind,
+          label: managed ? null : unit.label,
+          startUnit: unit.startUnit, heightUnits: unit.heightUnits, face: unit.face, slot: unit.slot,
+          notes: managed ? null : unit.notes,
+        });
+      }
+      const portValues: (typeof devicePorts.$inferInsert)[] = [];
+      for (const unit of sourceUnits.filter(candidate => candidate.kind === "patch_panel")) {
+        const ports = await tx.select().from(devicePorts).where(eq(devicePorts.rackUnitId, unit.id));
+        if (ports.length === 0) continue;
+        const portIdBy = new Map(ports.map(port => [port.id, randomUUID()]));
+        for (const port of ports) {
+          portValues.push({
+            id: portIdBy.get(port.id)!,
+            rackUnitId: unitIdBy.get(unit.id)!,
+            name: port.name, label: port.label, portType: port.portType, side: port.side, speedMbps: port.speedMbps,
+            pairedPortId: port.pairedPortId ? portIdBy.get(port.pairedPortId) ?? null : null,
+          });
+        }
+      }
+      if (unitValues.length > 0) await tx.insert(rackUnits).values(unitValues);
+      if (portValues.length > 0) await tx.insert(devicePorts).values(portValues);
+      return { rack: created, units: unitValues.length, ports: portValues.length };
+    });
+    await logAudit(app.db, { userId: request.userId, action: "rack.duplicate", resource: "rack", resourceId: result.rack.id, details: { sourceRackId: id, name: result.rack.name, units: result.units, ports: result.ports, cables: 0 }, ipAddress: request.ip }, request);
+    return reply.code(201).send({ ...result, cables: 0 });
   });
 
   app.put("/:id", { schema: bodySchema(rackSchema.partial()), preHandler: [requireRole("super_admin", "admin", "operator")] }, async request => {
@@ -180,6 +237,7 @@ export async function rackRoutes(app: FastifyInstance) {
         startUnit: body.startUnit ?? current.startUnit,
         heightUnits: body.heightUnits ?? current.heightUnits,
         face: (body.face ?? current.face) as RackFace,
+        slot: (body.slot ?? current.slot) as RackSlot,
       };
       await assertPlacement(tx, rack, next);
       const [updated] = await tx.update(rackUnits).set({ ...body, updatedAt: new Date() }).where(eq(rackUnits.id, unitId)).returning();

@@ -10,12 +10,30 @@ export function unitsForFace<T extends Pick<RackUnit, "face">>(units: T[], face:
   return units.filter(unit => unit.face === face || unit.face === "both");
 }
 
-export function freeUnits(units: Array<Pick<RackUnit, "startUnit" | "heightUnits" | "face">>, totalUnits: number, face: Exclude<RackFace, "both">) {
-  const occupied = new Set<number>();
+export interface FaceCoverage {
+  left: boolean;
+  right: boolean;
+}
+
+// Which halves of each unit number are covered on the requested face, across multi-unit spans.
+export function faceCoverage(
+  units: Array<Pick<RackUnit, "startUnit" | "heightUnits" | "face" | "slot">>,
+  face: Exclude<RackFace, "both">,
+  totalUnits: number,
+): Map<number, FaceCoverage> {
+  const coverage = new Map<number, FaceCoverage>();
   for (const unit of unitsForFace(units, face)) {
-    for (let index = 0; index < unit.heightUnits; index += 1) occupied.add(unit.startUnit + index);
+    const slot = unit.slot ?? "full";
+    const footprint = { left: slot !== "right", right: slot !== "left" };
+    for (let number = unit.startUnit; number < unit.startUnit + unit.heightUnits; number += 1) {
+      const cell = coverage.get(number) ?? { left: false, right: false };
+      cell.left ||= footprint.left;
+      cell.right ||= footprint.right;
+      coverage.set(number, cell);
+    }
   }
-  return Array.from({ length: totalUnits }, (_, index) => index + 1).filter(unit => !occupied.has(unit));
+  for (let number = 1; number <= totalUnits; number += 1) coverage.set(number, coverage.get(number) ?? { left: false, right: false });
+  return coverage;
 }
 
 export function unitLabelRange(startUnit: number, heightUnits: number) {

@@ -428,11 +428,12 @@ export const rackUnits = pgTable("rack_units", {
   id: uuid("id").primaryKey().defaultRandom(),
   rackId: uuid("rack_id").notNull().references(() => racks.id, { onDelete: "cascade" }),
   deviceId: uuid("device_id").references(() => devices.id, { onDelete: "cascade" }),
-  kind: varchar("kind", { length: 20 }).notNull().default("device"), // "device" | "patch_panel" | "pdu" | "blank" | "other"
+  kind: varchar("kind", { length: 20 }).notNull().default("device"), // "device" | "patch_panel" | "pdu" | "blank" | "other" | "reserved"
   label: varchar("label", { length: 255 }),
   startUnit: integer("start_unit").notNull(),
   heightUnits: integer("height_units").notNull().default(1),
   face: varchar("face", { length: 10 }).notNull().default("front"), // "front" | "rear" | "both"
+  slot: varchar("slot", { length: 10 }).notNull().default("full"), // "full" | "left" | "right"
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -441,6 +442,7 @@ export const rackUnits = pgTable("rack_units", {
   uniqueIndex("rack_units_device_unique").on(table.deviceId).where(sql`${table.deviceId} is not null`),
   check("rack_units_start_check", sql`${table.startUnit} >= 1`),
   check("rack_units_height_check", sql`${table.heightUnits} >= 1`),
+  check("rack_units_slot_check", sql`${table.slot} in ('full', 'left', 'right')`),
 ]);
 
 export const devicePorts = pgTable("device_ports", {

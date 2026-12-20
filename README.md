@@ -284,7 +284,8 @@ Direct development startup listens for traps on UDP 1162 by default. Docker fixe
 
 ### Rack and cabling
 
-- **Rack & cabling:** rack elevation (front/rear, U positions), passive equipment (patch panels, PDUs, blanking panels), device ports and cables, including paths through patch panels, and a cable path trace from any port.
+- **Rack & cabling:** rack elevation (front/rear, U positions, full/left/right slots), passive equipment (patch panels, PDUs, blanking panels), anonymous reserved spaces (for example produced by duplication), device ports and cables, including paths through patch panels, and a cable path trace from any port. A placement occupies one rack face (`front`, `rear`, `both`) and one slot: `full` covers both halves, `left` and `right` coexist on the same U and face. Moving the selected placement by one rack unit is possible with the up/down arrow keys or the move buttons; conflicts and rack bounds are reported by message.
+- **Rack duplication:** `POST /api/racks/:id/duplicate` (or the *Duplicate rack* action in the rack list and detail views) copies a rack in one transaction. Passive equipment (`patch_panel`, `pdu`, `blank`, `other`) and existing reservations keep their label, notes and geometry; patch panel port definitions and their front/rear pairs are re-mapped to the new ports. Managed placements (anything with a device) become anonymous `reserved` units with only their position, face and slot — source device names, IPs, labels and metadata are not copied, and **no cable record is ever duplicated**, not even for cables within the source rack. The new rack keeps the site and room; the name must be unique there. Requires a full-scope `operator`, `admin` or `super_admin`.
 - **Cable suggestions:** LLDP neighbors become cable suggestions, generated manually or automatically after each discovery run (`CABLE_SUGGESTIONS_AUTO`). Operators approve or reject each suggestion. When a device does not implement the LLDP local port table, NetPulse treats the LLDP local port number as the interface `ifIndex` and uses the polled interface name. This holds on many vendors but not all, so check suggestions marked **LLDP (inferred)** before approving. If the interface name cannot be found, the link is reported as "local port unknown".
 - **Suggestion cleanup:** if discovery is disabled or devices cannot be polled for longer than `CABLE_SUGGESTION_MAX_AGE_DAYS`, the next generation run removes all pending (not yet approved) LLDP suggestions that are no longer backed by fresh LLDP data. Confirmed, rejected and manual cables are never removed. An invalid `CABLE_SUGGESTION_MAX_AGE_DAYS` falls back to 7 and logs a warning at startup.
 - **Verification tab:** suggestion runs are stored and list conflicts between LLDP and confirmed cables, plus unregistered ports. "LLDP links checked" counts fresh LLDP links (seen within the max age), including links whose local port is unknown. Unmatched reasons include "local port unknown": the device did not report which local port the link uses, so importing interfaces will not help. The newest 100 manual runs and newest 100 automatic runs are kept, and runs older than 30 days are deleted. An automatic run identical to the previous automatic run (nothing created or removed, same issues) is not stored.
@@ -296,7 +297,7 @@ Direct development startup listens for traps on UDP 1162 by default. Docker fixe
 
 Import runs in two steps: `preview` validates every row without saving, and `commit` applies the file all-or-nothing. A file may contain up to 5,000 rows. Headers are case-insensitive; `-` and spaces are treated as `_`.
 
-**Placements** (`rack,site,room,total_units,start_unit,height_units,face,kind,device,label,ports`). Required columns are `rack` and `start_unit`.
+**Placements** (`rack,site,room,total_units,start_unit,height_units,face,slot,kind,device,label,ports`). Required columns are `rack` and `start_unit`.
 
 | Column | Meaning | Default |
 |---|---|---|
@@ -306,17 +307,19 @@ Import runs in two steps: `preview` validates every row without saving, and `com
 | `start_unit` | First U occupied, counted from 1 (required). | none |
 | `height_units` | Number of U occupied (1–100). | `1` |
 | `face` | `front`, `rear` or `both`. | `front` |
-| `kind` | `device`, `patch_panel`, `pdu`, `blank` or `other`. | `device` |
+| `slot` | `full`, `left` or `right`. Files that omit the column import as `full` placements. | `full` |
+| `kind` | `device`, `patch_panel`, `pdu`, `blank`, `other` or `reserved`. | `device` |
 | `device` | Device name or IP address. Required for `device` rows and not allowed for other kinds. | none |
 | `label` | Free text. Required for every non-device row. | empty |
 | `ports` | 1–96, `patch_panel` rows only. Creates paired front/rear ports (`1F`/`1R`, `2F`/`2R`, …). | none |
 
-The preview reports overlapping U positions, duplicate placements of the same device, placements beyond the rack height and unknown devices.
+The preview reports overlapping U positions (face and slot aware), duplicate placements of the same device, placements beyond the rack height and unknown devices.
 
 ```csv
-rack,site,room,total_units,start_unit,height_units,face,kind,device,label,ports
-A1,HQ,DC1,42,1,1,front,device,sw-core-1,,
-A1,HQ,DC1,,2,1,front,patch_panel,,PP1,24
+rack,site,room,total_units,start_unit,height_units,face,slot,kind,device,label,ports
+A1,HQ,DC1,42,1,1,front,full,device,sw-core-1,,
+A1,HQ,DC1,,2,1,front,full,patch_panel,,PP1,24
+A1,HQ,DC1,,3,1,front,left,pdu,,Left PDU,
 ```
 
 **Cables** (`a_device,a_port,b_device,b_port,cable_type,color,label_id,length_m`). The first four columns are required.
@@ -484,6 +487,8 @@ WHERE (a.face = b.face OR a.face = 'both' OR b.face = 'both')
   AND a.start_unit <= b.start_unit + b.height_units - 1
   AND b.start_unit <= a.start_unit + a.height_units - 1;
 ```
+
+After the `0009_rack_slot_layout` migration the query becomes slot-aware: `full` overlaps either slot while `left` and `right` coexist on the same U, so add `AND (a.slot = 'full' OR b.slot = 'full' OR a.slot = b.slot)` to avoid reporting legitimate half-width placements as overlaps.
 
 If it returns rows, move or resize the conflicting units first. `yarn -s db:check-upgrade` prints this overlap list for every duplicate group as its merge preview. The kept rack must also be tall enough for the units you move into it, so check its `total_units` against the highest unit end (`start_unit + height_units - 1`) among the units of the rack you remove. The preview reports this as "keep rack is X U, needs ≥ N U"; the manual query is:
 

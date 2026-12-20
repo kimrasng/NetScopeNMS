@@ -16,6 +16,7 @@ export interface UnitRow {
   startUnit: number;
   heightUnits: number;
   face: string;
+  slot?: string | null;
 }
 
 export interface UnitRef {
@@ -23,6 +24,7 @@ export interface UnitRef {
   label: string | null;
   deviceName: string | null;
   face: string;
+  slot: string;
   startUnit: number;
   endUnit: number;
 }
@@ -84,6 +86,17 @@ export function normalizeBlank(value: string | null | undefined): string | null 
 const toIso = (value: string | Date) => (value instanceof Date ? value.toISOString() : value);
 const timeOf = (value: string | Date) => (value instanceof Date ? value.getTime() : Date.parse(value));
 
+// Databases migrated before the slot column report no slot value; those rows behaved as full-width units.
+export function normalizeSlot(value: string | null | undefined): string {
+  return value === "left" || value === "right" ? value : "full";
+}
+
+export function slotsConflict(aSlot: string | null | undefined, bSlot: string | null | undefined): boolean {
+  const a = normalizeSlot(aSlot);
+  const b = normalizeSlot(bSlot);
+  return a === "full" || b === "full" || a === b;
+}
+
 export function facesConflict(a: string, b: string): boolean {
   return a === b || a === "both" || b === "both";
 }
@@ -98,13 +111,14 @@ function toRef(unit: UnitRow): UnitRef {
     label: unit.label,
     deviceName: unit.deviceName,
     face: unit.face,
+    slot: normalizeSlot(unit.slot),
     startUnit: unit.startUnit,
     endUnit: unit.startUnit + unit.heightUnits - 1,
   };
 }
 
 function unitsConflict(a: UnitRef, b: UnitRef): boolean {
-  return facesConflict(a.face, b.face) && rangesOverlap(a.startUnit, a.endUnit, b.startUnit, b.endUnit);
+  return facesConflict(a.face, b.face) && slotsConflict(a.slot, b.slot) && rangesOverlap(a.startUnit, a.endUnit, b.startUnit, b.endUnit);
 }
 
 export function oldestFirst(a: RackRow, b: RackRow): number {
@@ -210,7 +224,8 @@ export function analyzeUpgrade(input: { racks: RackRow[]; units: UnitRow[]; migr
 
 function unitText(unit: UnitRef): string {
   const what = [unit.label, unit.deviceName].filter(Boolean).join(" / ") || "(unnamed)";
-  return `${unit.id} "${what}" ${unit.face} U${unit.startUnit}-${unit.endUnit}`;
+  const slot = unit.slot === "full" ? "" : ` ${unit.slot}`;
+  return `${unit.id} "${what}" ${unit.face} U${unit.startUnit}-${unit.endUnit}${slot}`;
 }
 
 export function summarizeMerge(preview: MergePreview): string {

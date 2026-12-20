@@ -6,7 +6,7 @@ const databaseUrl = process.env.DATABASE_URL ?? "postgresql://netpulse:netpulse@
 const json = process.argv.includes("--json");
 
 interface RackQueryRow { id: string; name: string; site: string | null; room: string | null; total_units: number; created_at: Date }
-interface UnitQueryRow { id: string; rack_id: string; device_id: string | null; device_name: string | null; label: string | null; start_unit: number; height_units: number; face: string }
+interface UnitQueryRow { id: string; rack_id: string; device_id: string | null; device_name: string | null; label: string | null; start_unit: number; height_units: number; face: string; slot: string | null }
 
 const client = postgres(databaseUrl, { max: 1, onnotice: () => undefined });
 let exitCode: number;
@@ -23,11 +23,20 @@ try {
       racks = rows.map(row => ({ id: row.id, name: row.name, site: row.site, room: row.room, totalUnits: row.total_units, createdAt: row.created_at }));
     }
     if (present.has("racks") && present.has("rack_units")) {
-      const rows = await tx<UnitQueryRow[]>`
-        SELECT u.id, u.rack_id, u.device_id, d.name AS device_name, u.label, u.start_unit, u.height_units, u.face
-        FROM rack_units u LEFT JOIN devices d ON d.id = u.device_id
-        ORDER BY u.rack_id, u.start_unit, u.id`;
-      units = rows.map(row => ({ id: row.id, rackId: row.rack_id, deviceId: row.device_id, deviceName: row.device_name, label: row.label, startUnit: row.start_unit, heightUnits: row.height_units, face: row.face }));
+      // Databases migrated before the slot column report no rows there; those units acted as full-width.
+      const [slotColumn] = await tx<{ present: number }[]>`
+        SELECT 1 AS present FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'rack_units' AND column_name = 'slot'`;
+      const rows = slotColumn
+        ? await tx<UnitQueryRow[]>`
+          SELECT u.id, u.rack_id, u.device_id, d.name AS device_name, u.label, u.start_unit, u.height_units, u.face, u.slot
+          FROM rack_units u LEFT JOIN devices d ON d.id = u.device_id
+          ORDER BY u.rack_id, u.start_unit, u.id`
+        : await tx<UnitQueryRow[]>`
+          SELECT u.id, u.rack_id, u.device_id, d.name AS device_name, u.label, u.start_unit, u.height_units, u.face, null::varchar AS slot
+          FROM rack_units u LEFT JOIN devices d ON d.id = u.device_id
+          ORDER BY u.rack_id, u.start_unit, u.id`;
+      units = rows.map(row => ({ id: row.id, rackId: row.rack_id, deviceId: row.device_id, deviceName: row.device_name, label: row.label, startUnit: row.start_unit, heightUnits: row.height_units, face: row.face, slot: row.slot }));
     }
     return analyzeUpgrade({ racks, units, migration0008Applied: present.has("cable_suggestion_runs") });
   });

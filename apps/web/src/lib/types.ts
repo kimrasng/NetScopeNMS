@@ -384,7 +384,8 @@ export interface PhysicalLink {
 
 // ─── Racks & Cabling ──────────────────────────────────
 export type RackFace = "front" | "rear" | "both";
-export type RackUnitKind = "device" | "patch_panel" | "pdu" | "blank" | "other";
+export type RackSlot = "full" | "left" | "right";
+export type RackUnitKind = "device" | "patch_panel" | "pdu" | "blank" | "other" | "reserved";
 export type CableStatus = "confirmed" | "suggested" | "rejected";
 
 export interface Rack {
@@ -408,6 +409,7 @@ export interface RackUnit {
   startUnit: number;
   heightUnits: number;
   face: RackFace;
+  slot: RackSlot;
   notes: string | null;
   deviceName: string | null;
   deviceIp: string | null;
@@ -430,6 +432,7 @@ export interface DevicePlacement {
   startUnit: number;
   heightUnits: number;
   face: RackFace;
+  slot?: RackSlot;
   totalUnits: number;
 }
 

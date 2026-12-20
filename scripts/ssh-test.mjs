@@ -29,7 +29,8 @@ const server = new Server({hostKeys:[host.privateKey]}, connection => {
 await new Promise(resolve=>server.listen(12122,'127.0.0.1',resolve));
 const results=[];
 const check=(name,passed,detail={})=>{results.push({name,passed:!!passed,detail});console.log(`${passed?'PASS':'FAIL'} ${name}`);};
-const request=async(path,method='GET',body,token=state.admin)=>{const response=await fetch(base+path,{method,headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:response.status,data:await response.json()};};
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const request=async(path,method='GET',body,token=state.admin)=>{for(let attempt=0;;attempt+=1){const response=await fetch(base+path,{method,headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}); if(response.status===429&&attempt<8) await delay(10000); else return {status:response.status,data:await response.json()};}};
 try {
   const created=await request('/api/devices','POST',{name:'QA SSH Router',ip:'127.0.0.1',pollingEnabled:false,sshPort:12122,sshUsername:'qa',sshPrivateKey:client.privateKey,sshHostFingerprint:fingerprint});
   check('SSH device accepts trusted host and private key',created.status===201&&created.data.sshKeyConfigured===true,{status:created.status});
