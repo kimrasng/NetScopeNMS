@@ -1,0 +1,52 @@
+{
+  "generatedAt": "2026-12-20T11:07:44.021Z",
+  "results": [
+    {
+      "name": "Legacy DB has no slot column before 0009",
+      "passed": true,
+      "detail": "columns=0"
+    },
+    {
+      "name": "Pre-upgrade check-upgrade reports the legacy front overlap",
+      "passed": true,
+      "detail": "reported=1"
+    },
+    {
+      "name": "Pre-upgrade check-upgrade exits 2 for warnings only on the legacy schema",
+      "passed": true,
+      "detail": "exit=2"
+    },
+    {
+      "name": "Full migrate applies 0009 cleanly on the legacy data",
+      "passed": true,
+      "detail": "exit=0"
+    },
+    {
+      "name": "Migration 0009 adds the slot column with legacy rows as full",
+      "passed": true,
+      "detail": "[{\"slot\":\"full\",\"n\":3}]"
+    },
+    {
+      "name": "Post-upgrade check keeps reporting the genuine legacy overlap",
+      "passed": true,
+      "detail": "reported=1"
+    },
+    {
+      "name": "Post-upgrade check does not flag coexisting halves as overlaps",
+      "passed": true,
+      "detail": "halves absent from findings"
+    },
+    {
+      "name": "Post-upgrade check still exits 2 for warnings only",
+      "passed": true,
+      "detail": "exit=2"
+    },
+    {
+      "name": "Post-upgrade report prints the legacy full-width range",
+      "passed": true,
+      "detail": "    - 19f18f6b-e9b7-4821-8fde-a17769f02e01 \"Legacy device\" front U5-6 |       overlaps 9ba2d8e3-8c45-44f3-8832-58550a39fa49 \"clash\" front U6-6"
+    }
+  ],
+  "passed": 9,
+  "failed": 0
+}

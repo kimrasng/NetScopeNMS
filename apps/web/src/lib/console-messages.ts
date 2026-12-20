@@ -142,6 +142,13 @@ Object.assign(consoleKo, {
   "Number units from the top of the rack instead of the bottom.": "랙 아래가 아닌 위쪽부터 U 번호를 매깁니다.",
   "Rack elevation": "랙 구성도", "Rack face": "랙 면", "Rack location": "랙 위치", "Rack not found": "랙을 찾을 수 없습니다.",
   "Click an empty unit to place equipment.": "빈 U를 클릭해 장비를 배치하세요.", "Place equipment at": "다음 위치에 장비 배치:",
+  "rackSlot.full": "전폭", "rackSlot.left": "좌측", "rackSlot.right": "우측", "Slot": "슬롯",
+  "rackUnit.reserved": "예약 자리", "Reserved space": "예약 자리",
+  "Place equipment on the left": "다음 위치 좌측에 장비 배치:", "Place equipment on the right": "다음 위치 우측에 장비 배치:",
+  "Move up 1U": "1U 위로 이동", "Move down 1U": "1U 아래로 이동", "Placement moved.": "배치를 이동했습니다.",
+  "Use the up and down arrow keys to move the selected unit.": "선택한 항목은 위·아래 방향키로 1U 이동할 수 있습니다.",
+  "Duplicate rack": "랙 복제", "New rack name": "새 랙 이름", "Rack duplicated.": "랙을 복제했습니다.",
+  "Managed devices are not duplicated. Their rack spaces become reservations, and no cables are copied.": "관리 장비는 복제되지 않습니다. 해당 랙 자리는 예약으로 남고 케이블은 복사되지 않습니다.",
   "Select equipment in the rack to see its details and cabling.": "랙에서 장비를 선택하면 상세 정보와 케이블 연결을 볼 수 있습니다.",
   "Position": "위치", "Face": "면", "Add equipment": "장비 추가", "Edit placement": "배치 편집", "Equipment type": "장비 종류",
   "Choose a device": "장비를 선택하세요", "Choose a device.": "장비를 선택하세요.", "Label": "라벨", "Label is required.": "라벨을 입력하세요.",
@@ -169,8 +176,15 @@ Object.assign(consoleKo, {
   "rackFace.front": "전면", "rackFace.rear": "후면", "rackFace.both": "양면",
 });
 Object.assign(consoleEn, {
-  "rackUnit.device": "Device", "rackUnit.patch_panel": "Patch panel", "rackUnit.pdu": "PDU", "rackUnit.blank": "Blanking panel", "rackUnit.other": "Other",
+  "rackUnit.device": "Device", "rackUnit.patch_panel": "Patch panel", "rackUnit.pdu": "PDU", "rackUnit.blank": "Blanking panel", "rackUnit.other": "Other", "rackUnit.reserved": "Reserved space",
   "rackFace.front": "Front", "rackFace.rear": "Rear", "rackFace.both": "Both",
+  "rackSlot.full": "Full width", "rackSlot.left": "Left half", "rackSlot.right": "Right half", "Slot": "Slot",
+  "Reserved space": "Reserved space",
+  "Place equipment on the left": "Place equipment on the left at", "Place equipment on the right": "Place equipment on the right at",
+  "Move up 1U": "Move up 1U", "Move down 1U": "Move down 1U", "Placement moved.": "Placement moved.",
+  "Use the up and down arrow keys to move the selected unit.": "Move the selected unit one rack unit with the up and down arrow keys.",
+  "Duplicate rack": "Duplicate rack", "New rack name": "New rack name", "Rack duplicated.": "Rack duplicated.",
+  "Managed devices are not duplicated. Their rack spaces become reservations, and no cables are copied.": "Managed devices are not duplicated. Their rack spaces become reservations, and no cables are copied.",
 });
 
 Object.assign(consoleKo, topologyPhysicalKo, rackImportKo);

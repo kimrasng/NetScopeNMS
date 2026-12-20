@@ -46,6 +46,23 @@ describe("findOverlaps", () => {
     expect(findOverlaps(racks, [unit("a", "r1", 1, 2), unit("b", "r1", 3, 1)])).toHaveLength(0);
   });
 
+  it("treats missing slot values as full width, as pre-migration rows did", () => {
+    expect(findOverlaps(racks, [unit("a", "r1", 5, 2), unit("b", "r1", 6, 1)])).toHaveLength(1);
+    expect(findOverlaps(racks, [{ ...unit("a", "r1", 5, 2), slot: "left" }, unit("b", "r1", 6, 1)])).toHaveLength(1);
+    expect(findOverlaps(racks, [{ ...unit("a", "r1", 5, 2), slot: null }, unit("b", "r1", 6, 2, "front")])).
+      toHaveLength(1);
+  });
+
+  it("keeps opposite halves from conflicting", () => {
+    const half = { ...unit("a", "r1", 5, 1), slot: "left" } as UnitRow;
+    expect(findOverlaps(racks, [half, { ...unit("b", "r1", 5, 1), slot: "right" } as UnitRow])).toHaveLength(0);
+    expect(findOverlaps(racks, [half, { ...unit("b", "r1", 6, 1), slot: "right" } as UnitRow])).toHaveLength(0);
+    expect(findOverlaps(racks, [half, { ...unit("b", "r1", 5, 1, "rear"), slot: "right" } as UnitRow])).toHaveLength(0);
+    expect(findOverlaps(racks, [half, { ...unit("b", "r1", 5, 1, "rear"), slot: "left" } as UnitRow])).toHaveLength(0);
+    expect(findOverlaps(racks, [half, { ...unit("b", "r1", 5, 1), slot: "full" } as UnitRow])).toHaveLength(1);
+    expect(findOverlaps(racks, [half, { ...unit("b", "r1", 5, 1, "both"), slot: "left" } as UnitRow])).toHaveLength(1);
+  });
+
   it("ignores units in other racks", () => {
     expect(findOverlaps([rack("r1"), rack("r2", { name: "B" })], [unit("a", "r1", 1, 2), unit("b", "r2", 1, 2)])).toEqual([]);
   });

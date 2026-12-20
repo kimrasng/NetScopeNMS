@@ -1,10 +1,12 @@
 export type RackFace = "front" | "rear" | "both";
+export type RackSlot = "full" | "left" | "right";
 
 export interface UnitSpan {
   id?: string;
   startUnit: number;
   heightUnits: number;
   face: RackFace;
+  slot?: RackSlot;
 }
 
 export function unitEnd(span: Pick<UnitSpan, "startUnit" | "heightUnits">) {
@@ -15,8 +17,15 @@ function facesIntersect(a: RackFace, b: RackFace) {
   return a === "both" || b === "both" || a === b;
 }
 
+// Rows from databases migrated before the slot column may omit it; they acted as full-width units.
+function slotsIntersect(a?: RackSlot, b?: RackSlot) {
+  const left = a ?? "full";
+  const right = b ?? "full";
+  return left === "full" || right === "full" || left === right;
+}
+
 export function unitsOverlap(a: UnitSpan, b: UnitSpan) {
-  return facesIntersect(a.face, b.face) && a.startUnit <= unitEnd(b) && b.startUnit <= unitEnd(a);
+  return facesIntersect(a.face, b.face) && slotsIntersect(a.slot, b.slot) && a.startUnit <= unitEnd(b) && b.startUnit <= unitEnd(a);
 }
 
 export function findUnitConflict(existing: UnitSpan[], candidate: UnitSpan) {

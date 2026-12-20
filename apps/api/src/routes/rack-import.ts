@@ -10,7 +10,7 @@ import {
   buildPreview, MAX_CSV_LENGTH, parseImportCsv, planCables, planPlacements,
   type CablePlan, type CsvRow, type ImportKind, type PlacementPlan, type PreviewResponse,
 } from "../services/rack-import.js";
-import { DUPLICATE_RACK_MESSAGE, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace } from "../services/racks.js";
+import { DUPLICATE_RACK_MESSAGE, generatePatchPanelPorts, isUniqueViolation, RACK_NAME_UNIQUE_CONSTRAINT, type RackFace, type RackSlot } from "../services/racks.js";
 import { logAudit } from "./audit-logs.js";
 
 const importSchema = z.object({ kind: z.enum(["placements", "cables"]), csv: z.string().min(1).max(MAX_CSV_LENGTH) });
@@ -52,10 +52,10 @@ async function planPlacementImport(db: Db | Tx, request: FastifyRequest, rows: C
   }
   const [rackRows, unitRows, deviceRows] = await Promise.all([
     db.select({ id: racks.id, name: racks.name, site: racks.site, room: racks.room, totalUnits: racks.totalUnits }).from(racks),
-    db.select({ id: rackUnits.id, rackId: rackUnits.rackId, deviceId: rackUnits.deviceId, startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face }).from(rackUnits),
+    db.select({ id: rackUnits.id, rackId: rackUnits.rackId, deviceId: rackUnits.deviceId, startUnit: rackUnits.startUnit, heightUnits: rackUnits.heightUnits, face: rackUnits.face, slot: rackUnits.slot }).from(rackUnits),
     loadDevices(db, request),
   ]);
-  return planPlacements(rows, { racks: rackRows, units: unitRows.map(unit => ({ ...unit, face: unit.face as RackFace })), devices: deviceRows });
+  return planPlacements(rows, { racks: rackRows, units: unitRows.map(unit => ({ ...unit, face: unit.face as RackFace, slot: unit.slot as RackSlot })), devices: deviceRows });
 }
 
 async function planCableImport(db: Db | Tx, request: FastifyRequest, rows: CsvRow[]): Promise<CablePlan> {
@@ -86,7 +86,7 @@ async function applyPlacements(tx: Tx, plan: PlacementPlan) {
     const rackId = action.rackId ?? rackIds.get(action.rackKey);
     if (!rackId) throw new HttpError(500, "Rack could not be resolved");
     const id = randomUUID();
-    unitValues.push({ id, rackId, deviceId: action.deviceId, kind: action.kind, label: action.label, startUnit: action.startUnit, heightUnits: action.heightUnits, face: action.face });
+    unitValues.push({ id, rackId, deviceId: action.deviceId, kind: action.kind, label: action.label, startUnit: action.startUnit, heightUnits: action.heightUnits, face: action.face, slot: action.slot });
     if (action.ports) {
       const generated = generatePatchPanelPorts(action.ports);
       const idByKey = new Map(generated.map(port => [port.key, randomUUID()]));

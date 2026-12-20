@@ -22,6 +22,7 @@ export const auditLogKo: Record<string, string> = {
   "Remove rack unit": "랙 유닛 제거",
   "Generate patch panel ports": "패치 패널 포트 생성",
   "Import CSV": "CSV 가져오기",
+  "Duplicate rack": "랙 복제",
   "Create maintenance window": "유지보수 기간 생성",
   "Update maintenance window": "유지보수 기간 수정",
   "Delete maintenance window": "유지보수 기간 삭제",

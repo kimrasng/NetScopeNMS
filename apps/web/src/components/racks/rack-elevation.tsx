@@ -3,8 +3,8 @@
 import { colorBackgroundContainerContent, colorBackgroundControlDisabled, colorBackgroundLayoutMain, colorBorderControlDefault, colorBorderDividerDefault, colorBorderItemFocused, colorTextBodyDefault, colorTextBodySecondary, colorTextStatusInactive } from "@cloudscape-design/design-tokens";
 import { useI18n } from "@/lib/i18n";
 import { statusColors } from "@/components/network/status-colors";
-import { freeUnits, rackRowIndex, unitLabelRange, unitsForFace, UNIT_HEIGHT_PX } from "@/lib/rack-layout";
-import type { RackDetail, RackUnit } from "@/lib/types";
+import { faceCoverage, rackRowIndex, unitLabelRange, unitsForFace, UNIT_HEIGHT_PX } from "@/lib/rack-layout";
+import type { RackDetail, RackSlot, RackUnit } from "@/lib/types";
 import styles from "./rack-elevation.module.css";
 
 interface RackElevationProps {
@@ -13,21 +13,37 @@ interface RackElevationProps {
   selectedUnitId: string | null;
   canEdit: boolean;
   onSelectUnit: (unit: RackUnit) => void;
-  onSelectFree: (startUnit: number) => void;
-  freeLabel: (unit: number) => string;
+  onSelectFree: (startUnit: number, slot: RackSlot) => void;
+  freeLabel: (unit: number, slot: RackSlot) => string;
   unitAriaLabel: (unit: RackUnit, range: string) => string;
+  onUnitKeyDown?: (unit: RackUnit, key: string) => void;
 }
+
+type FreeSlot = RackSlot;
 
 function unitTitle(unit: RackUnit, t: (key: string) => string) {
-  return unit.restricted ? t(unit.label ?? "") : unit.deviceName ?? unit.label ?? "";
+  if (unit.restricted) return t(unit.label ?? "");
+  const label = unit.deviceName ?? unit.label;
+  if (label) return label;
+  return unit.kind === "reserved" ? t("rackUnit.reserved") : "";
 }
 
-export function RackElevation({ rack, face, selectedUnitId, canEdit, onSelectUnit, onSelectFree, freeLabel, unitAriaLabel }: RackElevationProps) {
+const positionFor = (slot: RackSlot): { left: string; width: string } =>
+  slot === "left" ? { left: "0%", width: "50%" } : slot === "right" ? { left: "50%", width: "50%" } : { left: "0%", width: "100%" };
+
+export function RackElevation({ rack, face, selectedUnitId, canEdit, onSelectUnit, onSelectFree, freeLabel, unitAriaLabel, onUnitKeyDown }: RackElevationProps) {
   const { t } = useI18n();
   const visible = unitsForFace(rack.units, face);
-  const free = freeUnits(rack.units, rack.totalUnits, face);
+  const coverage = faceCoverage(rack.units, face, rack.totalUnits);
   const height = rack.totalUnits * UNIT_HEIGHT_PX;
   const unitNumbers = Array.from({ length: rack.totalUnits }, (_, index) => index + 1);
+  const freeSlotStyle = (unit: number, slot: FreeSlot) => ({
+    top: rackRowIndex(unit, 1, rack.totalUnits, rack.descendingUnits) * UNIT_HEIGHT_PX,
+    height: UNIT_HEIGHT_PX,
+    borderBottomColor: colorBorderDividerDefault,
+    color: colorTextBodySecondary,
+    ...positionFor(slot === "full" ? "full" : slot),
+  });
 
   return (
     <div className={styles.frame} style={{ color: colorTextBodyDefault }}>
@@ -37,11 +53,15 @@ export function RackElevation({ rack, face, selectedUnitId, canEdit, onSelectUni
         ))}
       </div>
       <div className={styles.body} style={{ height, borderColor: colorBorderControlDefault, background: colorBackgroundLayoutMain }}>
-        {free.map(unit => {
-          const style = { top: rackRowIndex(unit, 1, rack.totalUnits, rack.descendingUnits) * UNIT_HEIGHT_PX, height: UNIT_HEIGHT_PX, borderBottomColor: colorBorderDividerDefault, color: colorTextBodySecondary };
-          return canEdit
-            ? <button key={`free-${unit}`} type="button" className={styles.slot} style={style} aria-label={freeLabel(unit)} onClick={() => onSelectFree(unit)} />
-            : <div key={`free-${unit}`} className={`${styles.slot} ${styles.slotStatic}`} style={style} />;
+        {unitNumbers.map(unit => {
+          const covered = coverage.get(unit) ?? { left: false, right: false };
+          const freeSlots: FreeSlot[] = !covered.left && !covered.right ? ["full"] : covered.left && !covered.right ? ["right"] : !covered.left && covered.right ? ["left"] : [];
+          if (!canEdit) {
+            return freeSlots.map(slot => <div key={`free-${unit}-${slot}`} className={`${styles.slot} ${styles.slotStatic}`} style={freeSlotStyle(unit, slot)} />);
+          }
+          return freeSlots.map(slot => (
+            <button key={`free-${unit}-${slot}`} type="button" className={styles.slot} style={freeSlotStyle(unit, slot)} aria-label={freeLabel(unit, slot)} onClick={() => onSelectFree(unit, slot)} />
+          ));
         })}
         {visible.map(unit => {
           const selected = unit.id === selectedUnitId;
@@ -56,6 +76,11 @@ export function RackElevation({ rack, face, selectedUnitId, canEdit, onSelectUni
               aria-pressed={selected}
               aria-label={unitAriaLabel(unit, range)}
               onClick={() => onSelectUnit(unit)}
+              onKeyDown={onUnitKeyDown ? event => {
+                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                event.preventDefault();
+                onUnitKeyDown(unit, event.key);
+              } : undefined}
               style={{
                 top: rackRowIndex(unit.startUnit, unit.heightUnits, rack.totalUnits, rack.descendingUnits) * UNIT_HEIGHT_PX,
                 height: unit.heightUnits * UNIT_HEIGHT_PX,
@@ -65,6 +90,7 @@ export function RackElevation({ rack, face, selectedUnitId, canEdit, onSelectUni
                 borderLeftColor: selected ? colorBorderItemFocused : passive ? colorBorderControlDefault : accent,
                 outline: selected ? `2px solid ${colorBorderItemFocused}` : "none",
                 opacity: unit.face === "both" || unit.kind !== "blank" ? 1 : 0.7,
+                ...positionFor(unit.slot),
               }}
             >
               <span className={styles.unitText}><strong>{unitTitle(unit, t)}</strong></span>
