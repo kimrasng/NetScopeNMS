@@ -253,3 +253,97 @@ first visible logical links appeared at 1,086 / 1,101 / 1,093 ms on the
 separate in-page clock, and zoom was applied at 1,453 / 1,462 / 1,438 ms
 after navigation. Physical, Both, panel labels, and the second table page
 also passed in this rebuild.
+
+## PR-E topology on the same fixture (`084ab58`→`fb47e6e`)
+
+The PR-E scale lab reuses this fixture (200 racks, 3,000 devices, 100,000
+ports, 40,000 confirmed cables) through `docker-compose.pr-e-scale.yml` and
+`scripts/qa/pr-e-scale-topology.mjs` (project `netpulse-pr-e-scale`, loopback
+ports 25632/26679/24500, web on 127.0.0.1:23200). The baseline build is
+`32f5c3a` (current `origin/main`); the candidate is the PR-E head at
+`fb47e6e`. Both webs were rebuilt per revision with
+`NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_API_URL=http://127.0.0.1:24500 yarn
+workspace @netpulse/web build` (111–112 s each) and served with host
+`next start --hostname 127.0.0.1 --port 23200`. One API/PostgreSQL/Redis
+stack (built from the head code, app code unchanged `b0d43d9`→`084ab58`,
+`tsx apps/api` in production mode with 2 CPUs and 2 GiB caps) served every
+round on one freshly seeded disposable volume. Chromium, Node 24.20.0 on an
+M3-class 8-core/16 GiB Mac, and the Compose resource profiles matched PR D.
+The harness keeps the three first-display trials with their original
+definitions, records raw long-task start times, and measures the layout
+application window through node translate maps, a wheel-reflection probe and
+a passive worker probe. `--base` only skips the ELK chunk assertion.
+
+Host background load varied heavily during the day (1-minute load average
+2.2–11.4 across rounds, other workstation processes active), so rounds were
+interleaved main/candidate and read with their load samples. Only
+same-window pairs are compared.
+
+### First data display, three new-context trials per round (ms)
+
+| Round-window | Baseline main 32f5c3a | Candidate before fix | Candidate after fix fb47e6e |
+| --- | --- | --- | --- |
+| calm (load ~2–5) r1 | 1,522 / 1,728 / 1,570 | — | — |
+| calm (load ~2–5) v5/v6 | 1,635 / 1,491 / 1,468, 1,591 / 1,665 / 1,561 | 1,588 / 1,544 / 1,497, 1,546 / 1,589 / 1,543 | 1,519 / 1,512 / 1,451 |
+| calm (load ~2–4) v7/v8 | 1,514 / 1,437 / 1,277 | — | 1,615 / 1,304 / 1,293, 1,498 / 1,280 / 1,439 |
+| loaded (load ~9–11) r1 | 1,522 / 1,728 / 1,570 calm start | 4,989 / 3,864 / 4,680 | — |
+| loaded (load ~4.5–10) r1 apply | layout 13,254 (worker ≈7 s + application ≈5.4 s) | — | — |
+
+Graph API 297–522 ms calm and 1,111–4,666 ms under load; browser fetch
+475–732 ms calm. First display on both builds is indistinguishable within
+noise (candidate deltas −133…+101 ms against the adjacent main round) and
+stayed under the 2-second target in every calm window. The earlier
+2,105 ms-class samples came from loaded windows on the same code: the same
+build ranged 2,438–4,989 ms at load 9–11. Early chunks were 72 (largest
+241 KiB, ELK 0) and `/api/topology/physical-links` was never requested on
+the initial logical path on either side.
+
+### Large auto layout: worker, application and input (3,000 nodes, 30,000 pairs)
+
+The worker probe confirmed the lazy worker path in every candidate round:
+one worker, the full 30,000 pairs posted, positions returned for 3,000
+nodes with no worker error. Worker calculation took ~2.3 s in Node on this
+host and 2.55–2.84 s in the browser (5.2 s-class under load), during which
+frame probes read 11–34 ms and a Fit click completed in 37–62 ms. The
+pre-fix application path landed the result with two full edge-routing
+passes: a 2,114–2,350 ms main-thread block against the pre-layout viewport
+(2,280 rendered edges, wheel reflection during the application 816–929 ms
+versus 57–67 ms on the baseline) and a 799–943 ms pass after the deferred
+fit, which also races and could settle at 1,804 or 112 rendered nodes
+depending on timing. Main's in-thread layout applies inside one 253–286 ms
+commit with no over-50 ms task, because its BFS fit leaves ~32–64 elements
+rendered. The earlier claim that the application block was the same class
+of cost as the BFS arrangement does not hold at this fixture: it is
+candidate-path cost, driven by the ELK fit rendering 1,804 nodes and
+18,860 edges.
+
+`fb47e6e` narrows this by computing the fit camera from the arriving
+positions (`getNodesBounds` + `getViewportForBounds`, minZoom 0.1, maxZoom
+1, padding 0.1 to match `fitView`) and applying it with `setNodes` in one
+commit, so edges route once. Two rounds measured click→first move
+4,809/4,931 ms (from 5,000/5,226), the worst application block
+1,302/1,500 ms (from 2,114/2,350), wheel reflection during application
+752/859 ms (from 816/929), and a deterministic final viewport
+(1,804 nodes / 18,860 edges rendered in both rounds). Residual cost beyond
+the fix is the full-graph render at minZoom: two follow-up application
+blocks of ~716–811 ms remain, and further reduction would need
+viewport-gated edge labels or edge virtualization for hundreds of
+rendered-edge SVG groups, which is a UX-scoped change beyond this PR.
+
+Raw round JSONs and screenshots live outside Git during development; the
+numbers above are the complete set of measured rounds. The earlier harness
+iterations (r1-main 90/300 s detection timeouts, r2-main killed mid-round,
+and the pre-identity-instrumentation r1-pr run) are instrumentation-fix
+records, not performance samples; the loaded-window r1-pr round above is a
+valid sample taken after the identity-based watcher was in place.
+
+### Verdict summary
+
+- First data display: no candidate regression against main on same-window
+  comparisons; the 2 s target is met on both sides outside loaded windows.
+- The worker keeps the calculation off the main thread (probes 11–34 ms)
+  for every pair count measured, and the ELK result is applied from one
+  commit since `fb47e6e`.
+- The application freeze remains bounded at ~1.3–1.5 s worst case per
+  auto-layout on 3,000 nodes (from ~2.3 s), with follow-up work noted for
+  the minZoom edge/label rendering cost.
