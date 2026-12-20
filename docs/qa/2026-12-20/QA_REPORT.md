@@ -13,7 +13,7 @@ read-only on `test/cabling-verification` with its 25 uncommitted files and demo 
 | --- | ---: | ---: | --- |
 | Vitest workspace wide (42 files) | 522 | 0 | slot conflict matrix, reserved schema, CSV slot column, upgrade slot-awareness, rack-layout coverage |
 | Build and lint (10 turborepo tasks) | 10 | 0 | `yarn build`, `yarn lint` |
-| API integration (CI script, includes 14 new PR-F checks) | 123 | 0 | `api-results.json` |
+| API integration (CI script, includes 28 new PR-F checks) | 123 | 0 | `api-results.json` |
 | Legacy DB (pre-0009) migration scenario | 9 | 0 | `prf-upgrade-results.json` |
 | Browser E2E `rack-advanced.spec.ts` (new) | 5 | 0 | elevation halves, half-slot placement, keyboard 1U move, duplication, list entry point |
 | Browser E2E `qa-lab.spec.ts` (existing) | 22 | 0 | all routes smoke including device detail |
@@ -50,6 +50,6 @@ read-only on `test/cabling-verification` with its 25 uncommitted files and demo 
 
 ## Environment notes
 
-- CI (runs 50620217209 = `934858b6ce79dc973602cc8e51c40ca4e2d76b0f` and 50621239283, the PR's final docs commit `cff61eb4e40ae64fe4d28cadaf05b2ca3299951c`): 5/5 jobs pass — install, build/lint, all Vitest suites, the API integration job (this integration file, monitoring, SSH, features, Playwright including `rack-advanced.spec.ts`, upgrade database suite) and the informational cabling QA lab. Two earlier CI runs failed on shared-budget 429s and an automatic suggestion run interleaving the cabling scenario; the QA lab now waits out 429 windows (the 200/min API limit itself is unchanged) and the lab's discovery no longer triggers automatic suggestion generation, which made the reruns pass 5/5.
+- CI (runs 50620217209 = `934858b6ce79dc973602cc8e51c40ca4e2d76b0f`, 50621239283 = `cff61eb4e40ae64fe4d28cadaf05b2ca3299951c` and 50622242216 = `b242553f512e749f6c20aaa56818a56415f02133`, the PR's final head): 5/5 jobs pass — install, build/lint, all Vitest suites, the API integration job (this integration file, monitoring, SSH, features, Playwright including `rack-advanced.spec.ts`, upgrade database suite) and the informational cabling QA lab. One earlier CI run (50618508465, head `a496a122ecfd0da8b75633a3c1d8ff3298869e16`) had two failed jobs — the cabling QA-lab job (FAIL 'Latest suggestion run matches the re-run counts': an automatic suggestion run interleaved the cabling scenario) and the API/monitoring/migration regression job (one `test:features` check failed, 8 passed/1 failed); the QA lab now waits out 429 windows (the 200/min API limit itself is unchanged) and the lab's discovery no longer triggers automatic suggestion generation, which made the reruns pass 5/5.
 - Locally the same scripts ran inside the `netpulse-prf` Compose project on identical data; AI/webhook checks passed only after the QA mock service was reachable from inside the API container (in CI both share one host).
 - The cabling lab scenario reused the existing compose devices; no real credentials, keys or production databases were involved.
