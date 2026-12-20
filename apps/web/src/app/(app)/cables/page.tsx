@@ -12,6 +12,7 @@ import Modal from "@cloudscape-design/components/modal";
 import Input from "@cloudscape-design/components/input";
 import FormField from "@cloudscape-design/components/form-field";
 import Pagination from "@cloudscape-design/components/pagination";
+import Textarea from "@cloudscape-design/components/textarea";
 import { PortPicker } from "@/components/racks/port-picker";
 import { portEndpointText } from "@/components/racks/ports-table";
 import { CableSourceBadge } from "@/components/racks/cable-source-badge";
@@ -20,8 +21,13 @@ import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { canManageRacks } from "@/lib/permissions";
-import { apiDelete, apiPost } from "@/lib/api";
+import { apiDelete, apiPost, apiPut } from "@/lib/api";
 import type { Cable, PaginatedResponse, SuggestionResult } from "@/lib/types";
+
+interface EditForm { cableType: string; color: string; labelId: string; lengthMeters: string; notes: string }
+interface EditChanges { changed: Record<string, unknown>; invalidLength: boolean }
+interface CableBatchResult { data: Cable[] }
+const EDIT_KEYS = ["cableType", "color", "labelId", "lengthMeters", "notes"] as const;
 
 function CableTable({ status, manage, onChanged }: { status: "confirmed" | "suggested"; manage: boolean; onChanged: () => void }) {
   const { t } = useI18n();
@@ -30,6 +36,13 @@ function CableTable({ status, manage, onChanged }: { status: "confirmed" | "sugg
   const [selected, setSelected] = useState<Cable[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState<"success" | "error">("error");
+  const [editing, setEditing] = useState<Cable | null>(null);
+  const [editForm, setEditForm] = useState<EditForm>({ cableType: "", color: "", labelId: "", lengthMeters: "", notes: "" });
+  const [editError, setEditError] = useState("");
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [notesText, setNotesText] = useState("");
+  const [notesError, setNotesError] = useState("");
   const run = async (cables: Cable[], action: "approve" | "reject" | "disconnect") => {
     setBusy(true); setMessage("");
     const failures: string[] = [];
@@ -41,10 +54,54 @@ function CableTable({ status, manage, onChanged }: { status: "confirmed" | "sugg
     if (failures.length > 0) setMessage(`${failures.length} / ${cables.length} ${t("failed")}: ${failures[0]}`);
     await refetch(); onChanged();
   };
+  const openEdit = (cable: Cable) => {
+    setEditForm({
+      cableType: cable.cableType ?? "",
+      color: cable.color ?? "",
+      labelId: cable.labelId ?? "",
+      lengthMeters: cable.lengthMeters == null ? "" : String(cable.lengthMeters),
+      notes: cable.notes ?? "",
+    });
+    setEditing(cable); setEditError("");
+  };
+  // Only the fields the user actually changed are sent, so untouched
+  // properties keep their stored values even when the form is left blank.
+  const editChanges: EditChanges | null = editing ? (() => {
+    const length = editForm.lengthMeters.trim();
+    const lengthNumber = length === "" ? null : Number(length);
+    if (lengthNumber !== null && (!Number.isFinite(lengthNumber) || lengthNumber <= 0 || lengthNumber > 10000)) return { changed: {}, invalidLength: true };
+    const original = { cableType: editing.cableType ?? null, color: editing.color ?? null, labelId: editing.labelId ?? null, lengthMeters: editing.lengthMeters ?? null, notes: editing.notes ?? null };
+    const next = { cableType: editForm.cableType.trim() || null, color: editForm.color.trim() || null, labelId: editForm.labelId.trim() || null, lengthMeters: lengthNumber, notes: editForm.notes ? editForm.notes : null };
+    const changed: Record<string, unknown> = {};
+    for (const key of EDIT_KEYS) if (next[key] !== original[key]) changed[key] = next[key];
+    return { changed, invalidLength: false };
+  })() : null;
+  const hasEditChanges = editChanges !== null && !editChanges.invalidLength && Object.keys(editChanges.changed).length > 0;
+  const saveEdit = async () => {
+    if (!editing || !editChanges) return;
+    if (editChanges.invalidLength) { setEditError(t("Length must be a number between 1 and 10000.")); return; }
+    if (Object.keys(editChanges.changed).length === 0) { setEditing(null); return; }
+    setBusy(true); setEditError("");
+    const id = editing.id;
+    try { await apiPut<Cable>(`/api/cables/${id}`, editChanges.changed); setEditing(null); setMessageType("success"); setMessage(t("Cable updated")); await refetch(); onChanged(); }
+    catch (err) { setEditError(err instanceof Error ? err.message : t("Save failed")); }
+    finally { setBusy(false); }
+  };
+  const openNotes = () => { setNotesText(""); setNotesError(""); setNotesOpen(true); };
+  const applyNotes = async (notes: string | null) => {
+    setBusy(true); setNotesError("");
+    try {
+      const result = await apiPut<CableBatchResult>("/api/cables/notes/batch", { ids: selected.map(cable => cable.id), notes });
+      setNotesOpen(false); setSelected([]); setNotesText("");
+      setMessageType("success"); setMessage(`${t("Notes updated:")} ${result.data.length}`);
+      await refetch(); onChanged();
+    } catch (err) { setNotesError(err instanceof Error ? err.message : t("Save failed")); }
+    finally { setBusy(false); }
+  };
   const end = (cable: Cable, side: "portA" | "portB") => { const port = cable[side]; return port ? portEndpointText(port, t) : t("Restricted"); };
   return (
     <SpaceBetween size="s">
-      {(error || message) && <Alert type="error">{error ?? message}</Alert>}
+      {(error || message) && <Alert type={error ? "error" : messageType} dismissible={!error} onDismiss={() => setMessage("")}>{error ?? message}</Alert>}
       <Table
         loading={loading}
         items={data?.data ?? []}
@@ -53,8 +110,8 @@ function CableTable({ status, manage, onChanged }: { status: "confirmed" | "sugg
         selectedItems={selected}
         onSelectionChange={({ detail }) => setSelected(detail.selectedItems)}
         header={<Header variant="h2" counter={`(${data?.pagination.total ?? 0})`} actions={manage && (status === "suggested"
-          ? <SpaceBetween direction="horizontal" size="xs"><Button disabled={selected.length === 0 || busy} onClick={() => void run(selected, "reject")}>{t("Reject")}</Button><Button variant="primary" disabled={selected.length === 0 || busy} onClick={() => void run(selected, "approve")}>{t("Approve")}</Button></SpaceBetween>
-          : <Button disabled={selected.length === 0 || busy} onClick={() => void run(selected, "disconnect")}>{t("Disconnect")}</Button>)}>{t(status === "suggested" ? "Suggested connections" : "Connections")}</Header>}
+          ? <SpaceBetween direction="horizontal" size="xs"><Button disabled={selected.length === 0 || busy} onClick={() => void run(selected, "reject")}>{t("Reject")}</Button><Button disabled={selected.length === 0 || busy} onClick={() => openNotes()}>{t("Update notes")}</Button><Button variant="primary" disabled={selected.length === 0 || busy} onClick={() => void run(selected, "approve")}>{t("Approve")}</Button></SpaceBetween>
+          : <SpaceBetween direction="horizontal" size="xs"><Button disabled={selected.length === 0 || busy} onClick={() => void run(selected, "disconnect")}>{t("Disconnect")}</Button><Button disabled={selected.length === 0 || busy} onClick={() => openNotes()}>{t("Update notes")}</Button></SpaceBetween>)}>{t(status === "suggested" ? "Suggested connections" : "Connections")}</Header>}
         pagination={<Pagination currentPageIndex={page} pagesCount={Math.max(1, data?.pagination.totalPages ?? 1)} onChange={({ detail }) => setPage(detail.currentPageIndex)} />}
         empty={<Box textAlign="center" padding="l">{t(status === "suggested" ? "No suggestions. Generate suggestions from LLDP discovery." : "No cables recorded")}</Box>}
         columnDefinitions={[
@@ -62,8 +119,36 @@ function CableTable({ status, manage, onChanged }: { status: "confirmed" | "sugg
           { id: "b", header: t("End B"), cell: cable => end(cable, "portB") },
           { id: "type", header: t("Cable"), cell: cable => [cable.cableType, cable.color, cable.labelId, cable.lengthMeters ? `${cable.lengthMeters} m` : null].filter(Boolean).join(" · ") || "—" },
           { id: "source", header: t("Origin"), cell: cable => <CableSourceBadge source={cable.source} /> },
+          ...(manage ? [{ id: "actions", header: t("Actions"), cell: (cable: Cable) => <Button variant="inline-link" onClick={() => openEdit(cable)}>{t("Edit")}</Button> }] : []),
         ]}
       />
+      <Modal visible={editing !== null} onDismiss={() => setEditing(null)} header={t("Edit cable")} footer={<SpaceBetween direction="horizontal" size="xs"><Button variant="link" disabled={busy} onClick={() => setEditing(null)}>{t("common.cancel")}</Button><Button variant="primary" disabled={busy || !hasEditChanges} loading={busy} onClick={() => void saveEdit()}>{t("Save")}</Button></SpaceBetween>}>
+        <SpaceBetween size="m">
+          {editError && <Alert type="error">{editError}</Alert>}
+          <FormField label={t("Cable type")} constraintText={t("Optional")}>
+            <Input value={editForm.cableType} placeholder="Cat6, OM4, DAC…" onChange={({ detail }) => setEditForm(form => ({ ...form, cableType: detail.value }))} />
+          </FormField>
+          <FormField label={t("Color")} constraintText={t("Optional")}><Input value={editForm.color} onChange={({ detail }) => setEditForm(form => ({ ...form, color: detail.value }))} /></FormField>
+          <FormField label={t("Label ID")} constraintText={t("Optional")}><Input value={editForm.labelId} onChange={({ detail }) => setEditForm(form => ({ ...form, labelId: detail.value }))} /></FormField>
+          <FormField label={t("Length (m)")} constraintText={t("Optional")}><Input value={editForm.lengthMeters} inputMode="decimal" onChange={({ detail }) => setEditForm(form => ({ ...form, lengthMeters: detail.value }))} /></FormField>
+          <FormField label={t("Notes")} constraintText={t("Saved as written. Clearing the field removes the stored note.")} stretch>
+            <Textarea value={editForm.notes} rows={3} onChange={({ detail }) => setEditForm(form => ({ ...form, notes: detail.value }))} />
+          </FormField>
+        </SpaceBetween>
+      </Modal>
+      <Modal visible={notesOpen} onDismiss={() => setNotesOpen(false)} header={<Header variant="h3" counter={`(${selected.length})`}>{t("Update notes")}</Header>} footer={<SpaceBetween direction="horizontal" size="xs">
+        <Button variant="link" disabled={busy} onClick={() => setNotesOpen(false)}>{t("common.cancel")}</Button>
+        <Button disabled={busy || selected.length === 0} onClick={() => void applyNotes(null)} loading={busy}>{t("Clear notes")}</Button>
+        <Button variant="primary" disabled={busy || selected.length === 0 || notesText.trim() === ""} onClick={() => void applyNotes(notesText)} loading={busy}>{t("Apply")}</Button>
+      </SpaceBetween>}>
+        <SpaceBetween size="m">
+          {notesError && <Alert type="error">{notesError}</Alert>}
+          <Box variant="small">{t("The memo replaces existing notes on every selected cable.")}</Box>
+          <FormField label={t("Notes")} constraintText={t("Leave empty to only use Clear notes.")} stretch>
+            <Textarea value={notesText} rows={3} disabled={busy} onChange={({ detail }) => setNotesText(detail.value)} />
+          </FormField>
+        </SpaceBetween>
+      </Modal>
     </SpaceBetween>
   );
 }
