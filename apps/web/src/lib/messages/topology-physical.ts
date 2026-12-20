@@ -9,5 +9,6 @@ export const topologyPhysicalKo: Record<string, string> = {
   "No physical links yet. Add cables or generate LLDP suggestions to see them here.": "아직 물리 링크가 없습니다. 케이블을 추가하거나 LLDP 제안을 생성하면 여기에 표시됩니다.",
   "Open cables": "케이블 페이지 열기",
   "Group by rack": "랙별 그룹",
+  "Racks": "랙",
   "Unplaced devices": "미배치 장비",
 };
