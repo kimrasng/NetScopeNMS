@@ -119,7 +119,7 @@ const zoomReflect = page => page.evaluate(() => {
 // viewport re-renders (hidden/reshown nodes with unchanged positions) are
 // ignored while a real layout application is detected.
 const armLayoutWatch = page => page.evaluate(() => {
-  const tracked = [...document.querySelectorAll('.react-flow__node')].slice(0, 8).map(element => element.getAttribute('data-id'));
+  const tracked = [...document.querySelectorAll('.react-flow__node')].slice(0, 40).map(element => element.getAttribute('data-id'));
   const query = () => tracked.map(id => { const element = document.querySelector(`.react-flow__node[data-id="${id}"]`); return element ? element.getAttribute('style') : null; });
   const known = new Set(query().filter(value => value !== null));
   window.__layoutWatch = new Promise(resolve => {
@@ -136,7 +136,7 @@ const armLayoutWatch = page => page.evaluate(() => {
 // Quiet watcher on the same identities plus long-task activity: the window
 // closes after 700 ms with no long task ending and no new style values.
 const watchQuiet = page => page.evaluate(() => {
-  const tracked = [...document.querySelectorAll('.react-flow__node')].slice(0, 8).map(element => element.getAttribute('data-id'));
+  const tracked = [...document.querySelectorAll('.react-flow__node')].slice(0, 40).map(element => element.getAttribute('data-id'));
   let known = new Set(tracked.map(id => { const element = document.querySelector(`.react-flow__node[data-id="${id}"]`); return element ? element.getAttribute('style') : null; }).filter(value => value !== null));
   let lastTasks = window.longTasks.length;
   let lastTs = performance.now();
