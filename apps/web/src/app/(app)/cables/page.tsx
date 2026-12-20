@@ -27,16 +27,16 @@ import type { Cable, PaginatedResponse, SuggestionResult } from "@/lib/types";
 interface EditForm { cableType: string; color: string; labelId: string; lengthMeters: string; notes: string }
 interface EditChanges { changed: Record<string, unknown>; invalidLength: boolean }
 interface CableBatchResult { data: Cable[] }
+interface Notice { kind: "success" | "error"; text: string }
 const EDIT_KEYS = ["cableType", "color", "labelId", "lengthMeters", "notes"] as const;
 
-function CableTable({ status, manage, onChanged }: { status: "confirmed" | "suggested"; manage: boolean; onChanged: () => void }) {
+function CableTable({ status, manage, onChanged, onNotice }: { status: "confirmed" | "suggested"; manage: boolean; onChanged: () => void; onNotice: (notice: Notice) => void }) {
   const { t } = useI18n();
   const [page, setPage] = useState(1);
   const { data, loading, error, refetch } = useApi<PaginatedResponse<Cable>>("/api/cables", { status, page, limit: 25 });
   const [selected, setSelected] = useState<Cable[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [messageType, setMessageType] = useState<"success" | "error">("error");
   const [editing, setEditing] = useState<Cable | null>(null);
   const [editForm, setEditForm] = useState<EditForm>({ cableType: "", color: "", labelId: "", lengthMeters: "", notes: "" });
   const [editError, setEditError] = useState("");
@@ -83,7 +83,7 @@ function CableTable({ status, manage, onChanged }: { status: "confirmed" | "sugg
     if (Object.keys(editChanges.changed).length === 0) { setEditing(null); return; }
     setBusy(true); setEditError("");
     const id = editing.id;
-    try { await apiPut<Cable>(`/api/cables/${id}`, editChanges.changed); setEditing(null); setMessageType("success"); setMessage(t("Cable updated")); await refetch(); onChanged(); }
+    try { await apiPut<Cable>(`/api/cables/${id}`, editChanges.changed); setEditing(null); onNotice({ kind: "success", text: t("Cable updated") }); await refetch(); onChanged(); }
     catch (err) { setEditError(err instanceof Error ? err.message : t("Save failed")); }
     finally { setBusy(false); }
   };
@@ -93,7 +93,7 @@ function CableTable({ status, manage, onChanged }: { status: "confirmed" | "sugg
     try {
       const result = await apiPut<CableBatchResult>("/api/cables/notes/batch", { ids: selected.map(cable => cable.id), notes });
       setNotesOpen(false); setSelected([]); setNotesText("");
-      setMessageType("success"); setMessage(`${t("Notes updated:")} ${result.data.length}`);
+      onNotice({ kind: "success", text: `${t("Notes updated:")} ${result.data.length}` });
       await refetch(); onChanged();
     } catch (err) { setNotesError(err instanceof Error ? err.message : t("Save failed")); }
     finally { setBusy(false); }
@@ -101,7 +101,7 @@ function CableTable({ status, manage, onChanged }: { status: "confirmed" | "sugg
   const end = (cable: Cable, side: "portA" | "portB") => { const port = cable[side]; return port ? portEndpointText(port, t) : t("Restricted"); };
   return (
     <SpaceBetween size="s">
-      {(error || message) && <Alert type={error ? "error" : messageType} dismissible={!error} onDismiss={() => setMessage("")}>{error ?? message}</Alert>}
+      {(error || message) && <Alert type="error" dismissible={!error} onDismiss={() => setMessage("")}>{error ?? message}</Alert>}
       <Table
         loading={loading}
         items={data?.data ?? []}
@@ -162,6 +162,7 @@ export default function CablesPage() {
   const [activeTab, setActiveTab] = useState("connections");
   const [generating, setGenerating] = useState(false);
   const [result, setResult] = useState<SuggestionResult | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [verificationKey, setVerificationKey] = useState(0);
   const [resultError, setResultError] = useState("");
@@ -199,6 +200,7 @@ export default function CablesPage() {
 
   return <ContentLayout header={<Header variant="h1" description={t("Physical connections between devices and patch panels.")} actions={manage && <SpaceBetween direction="horizontal" size="xs"><Button loading={generating} onClick={() => void generate()}>{t("Generate suggestions from LLDP")}</Button><Button variant="primary" onClick={openAdd}>{t("Add cable")}</Button></SpaceBetween>}>{t("Cables")}</Header>}><SpaceBetween size="m">
     {resultError && <Alert type="error">{resultError}</Alert>}
+    {notice && <Alert type={notice.kind} dismissible onDismiss={() => setNotice(null)}>{notice.text}</Alert>}
     {result && <Alert type={result.created > 0 ? "success" : "info"} dismissible onDismiss={() => setResult(null)} action={<Button onClick={() => { setFocusRunId(result.runId); setActiveTab("verification"); }}>{t("View details")}</Button>}>
       <SpaceBetween size="xxs">
         <span>{[
@@ -212,8 +214,8 @@ export default function CablesPage() {
       </SpaceBetween>
     </Alert>}
     <Tabs activeTabId={activeTab} onChange={({ detail }) => setActiveTab(detail.activeTabId)} tabs={[
-      { id: "connections", label: t("Connections"), content: <CableTable key={`c-${revision}`} status="confirmed" manage={manage} onChanged={bump} /> },
-      { id: "suggestions", label: t("Suggestions"), content: <CableTable key={`s-${revision}`} status="suggested" manage={manage} onChanged={bump} /> },
+      { id: "connections", label: t("Connections"), content: <CableTable key={`c-${revision}`} status="confirmed" manage={manage} onChanged={bump} onNotice={setNotice} /> },
+      { id: "suggestions", label: t("Suggestions"), content: <CableTable key={`s-${revision}`} status="suggested" manage={manage} onChanged={bump} onNotice={setNotice} /> },
       { id: "verification", label: t("Verification"), content: <SuggestionVerification key={`v-${verificationKey}`} manage={manage} selectedId={focusRunId} onSelectedChange={showRun} onChanged={bump} /> },
     ]} />
     <Modal visible={adding} onDismiss={() => setAdding(false)} header={t("Add cable")} footer={<SpaceBetween direction="horizontal" size="xs"><Button variant="link" disabled={busy} onClick={() => setAdding(false)}>{t("common.cancel")}</Button><Button variant="primary" loading={busy} onClick={create}>{t("Add cable")}</Button></SpaceBetween>}>

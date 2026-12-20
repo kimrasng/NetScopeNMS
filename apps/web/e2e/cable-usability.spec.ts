@@ -181,8 +181,7 @@ test("topology: rack grouping, unplaced devices, layers and lazy ELK", async ({ 
   expect(nodeNames).toContain("QA-Demo-Unplaced-1");
 
   await page.getByRole("button", { name: "Group by rack" }).click();
-  await expect(page.getByText(/Racks/)).toBeVisible();
-  await expect(page.getByText(/Unplaced/)).toBeVisible();
+  await expect(page.getByText(/\d+ Racks · \d+ Unplaced devices/)).toBeVisible();
   expect(apiRequests, "grouping must not persist or refetch automatically").toHaveLength(0);
 
   await page.getByText("Physical cabling", { exact: true }).click();
