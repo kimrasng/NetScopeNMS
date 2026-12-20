@@ -236,8 +236,9 @@ export async function cableRoutes(app: FastifyInstance) {
   // stored cables untouched and never applies a partial set.
   app.put("/notes/batch", { schema: bodySchema(cableNotesBatchSchema), preHandler: [requireRole("super_admin", "admin", "operator")] }, async request => {
     const body = cableNotesBatchSchema.parse(request.body);
-    // The JSON-schema body gate coerces an explicit JSON null to "", so a blank
-    // memo is normalized to SQL NULL: applying "" and clearing are the same.
+    // AJV coercion is disabled (`coerceTypes: false` in index.ts), so the body
+    // gate passes explicit null and "" through unchanged; both normalize to
+    // SQL NULL here: applying "" and clearing are the same stored value.
     const notes = body.notes === "" ? null : body.notes;
     const ids = [...new Set(body.ids)].sort();
     const updated = await app.db.transaction(async tx => {
