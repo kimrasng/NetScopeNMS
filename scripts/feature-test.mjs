@@ -4,9 +4,14 @@ if (!['localhost', '127.0.0.1'].includes(new URL(base).hostname)) throw new Erro
 const out = process.env.TEST_OUTPUT_DIR ?? '/tmp/netpulse-integration';
 const state = JSON.parse(await readFile(out + '/state.json', 'utf8'));
 const results = [];
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function request(path, method = 'GET', body, token = state.admin) {
-  const response = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  return { status: response.status, data: await response.json() };
+  for (let attempt = 0; ; attempt += 1) {
+    const response = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    // The unchanged production rate limit (200/min) can trip across back-to-back suites; wait for the window.
+    if (response.status === 429 && attempt < 8) { await delay(10000); continue; }
+    return { status: response.status, data: await response.json() };
+  }
 }
 function check(name, passed) { results.push({ name, passed: Boolean(passed) }); console.log(`${passed ? 'PASS' : 'FAIL'} ${name}`); }
 try {

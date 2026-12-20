@@ -38,7 +38,16 @@ table('lldpAddresses','1.0.8802.1.1.2.1.4.2.1', [[1,'timeMark',snmp.ObjectType.I
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(predicate, timeout = 12000) { const started = Date.now(); while (Date.now()-started < timeout) { if (await predicate()) return true; await wait(200); } return false; }
 function check(name, passed, detail = {}) { results.push({ name, passed: !!passed, detail }); console.log(`${passed ? 'PASS' : 'FAIL'} ${name}`); }
-async function request(path, method = 'GET', body, token = state.admin) { const response = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }); const data = await response.json(); return { status: response.status, data }; }
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function request(path, method = 'GET', body, token = state.admin) {
+  for (let attempt = 0; ; attempt += 1) {
+    const response = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    // The unchanged production rate limit (200/min) can trip across back-to-back suites; wait for the window.
+    if (response.status === 429 && attempt < 8) { await delay(10000); continue; }
+    const data = await response.json();
+    return { status: response.status, data };
+  }
+}
 let device, rule, channel, maintenance;
 try {
   channel = (await request('/api/notifications/channels','POST',{ name:'QA Pipeline Webhook', type:'webhook', config:{ url:'http://127.0.0.1:14568/' } })).data;

@@ -23,10 +23,14 @@ function redact(value) {
   return value;
 }
 async function request(path, method = 'GET', body, token) {
-  const r = await fetch(base + path, { method, headers: { ...(body !== undefined ? {'Content-Type':'application/json'} : {}), ...(token ? {Authorization: `Bearer ${token}`} : {}) }, ...(body !== undefined ? {body:JSON.stringify(body)} : {}) });
-  const text = await r.text();
-  let data; try { data = JSON.parse(text); } catch { data = text; }
-  return {status:r.status, data};
+  for (let attempt = 0; ; attempt += 1) {
+    const r = await fetch(base + path, { method, headers: { ...(body !== undefined ? {'Content-Type':'application/json'} : {}), ...(token ? {Authorization: `Bearer ${token}`} : {}) }, ...(body !== undefined ? {body:JSON.stringify(body)} : {}) });
+    // The unchanged production rate limit (200/min) can trip across back-to-back suites; wait for the window.
+    if (r.status === 429 && attempt < 8) { await delay(10000); continue; }
+    const text = await r.text();
+    let data; try { data = JSON.parse(text); } catch { data = text; }
+    return {status:r.status, data};
+  }
 }
 function check(name, actual, predicate, expected) {
   const passed = Boolean(predicate(actual));
