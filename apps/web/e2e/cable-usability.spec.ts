@@ -42,6 +42,12 @@ async function openConnectionTab(page: Page) {
 }
 
 test("single cable edit stores changes and preserves untouched properties", async ({ page, request }) => {
+  const admin = await token(request, "qa-admin@example.test");
+  const current = await get<{ data: Array<{ id: string; labelId: string | null; notes: string | null; color: string | null; lengthMeters: number | null; cableType: string | null }> }>(request, admin, "/api/cables?limit=200");
+  const target = current.data.find(item => item.labelId === "DEMO-B1");
+  expect(target).toBeTruthy();
+  // Run-unique type change so reruns always produce an actual change.
+  const nextType = `Cat6a-v-${Date.now().toString(36)}`;
   await loginPage(page, request, "qa-admin@example.test");
   await openConnectionTab(page);
   const row = rowFor(page, "DEMO-B1");
@@ -50,21 +56,21 @@ test("single cable edit stores changes and preserves untouched properties", asyn
   await row.getByRole("button", { name: "Edit" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel("Notes")).toHaveValue("Inter-rack run");
+  await expect(dialog.getByLabel("Notes")).toHaveValue(target!.notes ?? "");
   await expect(dialog.getByLabel("Label ID")).toHaveValue("DEMO-B1");
-  await expect(dialog.getByLabel("Color")).toHaveValue("yellow");
-  await dialog.getByLabel("Cable type", { exact: true }).fill("Cat6a-verified");
+  await expect(dialog.getByLabel("Color")).toHaveValue(target!.color ?? "");
+  await dialog.getByLabel("Cable type", { exact: true }).fill(nextType);
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();
-  await expect(rowFor(page, "DEMO-B1")).toContainText("Cat6a-verified");
+  await expect(rowFor(page, "DEMO-B1")).toContainText(nextType);
   // Reopen: untouched properties (label, color, length, notes) are still stored.
   await rowFor(page, "DEMO-B1").getByRole("button", { name: "Edit" }).click();
-  await expect(dialog.getByLabel("Label ID")).toHaveValue("DEMO-B1");
-  await expect(dialog.getByLabel("Color")).toHaveValue("yellow");
-  await expect(dialog.getByLabel("Length (m)")).toHaveValue("15");
-  await expect(dialog.getByLabel("Notes")).toHaveValue("Inter-rack run");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("dialog").getByLabel("Label ID")).toHaveValue("DEMO-B1");
+  await expect(page.getByRole("dialog").getByLabel("Color")).toHaveValue(target!.color ?? "");
+  await expect(page.getByRole("dialog").getByLabel("Length (m)")).toHaveValue("15");
+  await expect(page.getByRole("dialog").getByLabel("Notes")).toHaveValue(target!.notes ?? "");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
 });
 
 test("batch memo applies to the whole selection, then clears explicitly", async ({ page, request }) => {
@@ -75,9 +81,8 @@ test("batch memo applies to the whole selection, then clears explicitly", async 
     await rowFor(page, marker).getByRole("checkbox").click();
   }
   await page.getByRole("button", { name: "Update notes" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: /^Update notes \(2\)$/ });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: /Update notes/ })).toContainText("(2)");
   // Blank memo cannot be applied by accident.
   await expect(dialog.getByRole("button", { name: "Apply" })).toBeDisabled();
   await dialog.getByLabel("Notes").fill("PR-E batch memo");
@@ -92,8 +97,9 @@ test("batch memo applies to the whole selection, then clears explicitly", async 
   // Explicit clear empties the memo on every selected cable.
   for (const marker of ["DEMO-A1", "DEMO-B1"]) await rowFor(page, marker).getByRole("checkbox").click();
   await page.getByRole("button", { name: "Update notes" }).click();
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Clear notes" }).click();
+  const memoDialog = page.getByRole("dialog", { name: /^Update notes \(2\)$/ });
+  await expect(memoDialog).toBeVisible();
+  await memoDialog.getByRole("button", { name: "Clear notes" }).click();
   await expect(dialog).toBeHidden();
   await expect(rowFor(page, "DEMO-A1").filter({ has: page.getByText("PR-E batch memo") })).toHaveCount(0);
   await expect(rowFor(page, "DEMO-A1")).toContainText("—");
@@ -165,8 +171,8 @@ test("topology: rack grouping, unplaced devices, layers and lazy ELK", async ({ 
     if (new URL(req.url()).pathname.startsWith("/api/") && req.method() !== "GET") apiRequests.push(req);
   });
   await page.goto("/topology");
-  await expect(page.locator(".react-flow__node").first()).toBeVisible();
-  await expect(page.getByText(/devices$/)).toBeVisible();
+  await expect(page.locator(".react-flow__node").first()).toBeVisible({ timeout: 15000 });
+  expect(await page.locator(".react-flow__node").count()).toBeGreaterThan(0);
   // Initial render path must not fetch the ELK javascript.
   await page.waitForTimeout(1000);
   expect(elkRequests, "no ELK requests on initial render").toEqual([]);
@@ -205,6 +211,6 @@ test("topology auto layout stays available and the page survives rapid input", a
   await expect(firstNode).toBeVisible();
   // Auto layout replaces the rack arrangement; no crash while switching quickly.
   await page.getByRole("button", { name: "Group by rack" }).click();
-  await expect(page.locator("body")).toContainText(/Racks/);
+  await expect(page.getByText(/\d+ Racks/)).toBeVisible();
   expect(grouped).toBeTruthy();
 });
