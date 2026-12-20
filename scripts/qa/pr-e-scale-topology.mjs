@@ -128,28 +128,33 @@ const zoomReflect = page => page.evaluate(() => {
   await page.mouse.wheel(0, -240);
   return await page.evaluate(() => window.__zoomWatch);
 });
-// Layout-change watcher over a transform-set: a change only counts when a
-// rendered node shows a translate value that was not present before, so
-// viewport pans, zooms and fit re-renders cannot fake it while a real layout
-// application is detected.
+// Layout-change watcher over a persistent id→translate map: nodes that leave
+// the viewport and come back with their old position are ignored, so viewport
+// pans, zooms and fit re-renders cannot fake a layout application, while any
+// real position change for a known node resolves the watcher.
 const armLayoutWatch = page => page.evaluate(() => {
   const translate = element => (element.getAttribute('style') || '').match(/transform:\s*translate\([^)]+\)/)?.[0] ?? '';
-  const known = new Set([...document.querySelectorAll('.react-flow__node')].map(translate));
+  window.__positions = window.__positions ?? new Map();
   window.__layoutWatch = new Promise(resolve => {
     const tick = () => {
-      const fresh = [...document.querySelectorAll('.react-flow__node')].some(element => !known.has(translate(element)));
-      if (fresh) { return resolve(performance.now()); }
+      let changed = false;
+      for (const element of document.querySelectorAll('.react-flow__node')) {
+        const id = element.getAttribute('data-id');
+        const value = translate(element);
+        if (window.__positions.has(id) && window.__positions.get(id) !== value) changed = true;
+        if (window.__positions.get(id) !== value) window.__positions.set(id, value);
+      }
+      if (changed) return resolve(performance.now());
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
-  return known.size;
+  return window.__positions.size;
 });
-// Quiet watcher on the same transform-set plus long-task activity: the window
-// closes after 700 ms with no long task ending and no new translate values.
+// Quiet watcher on the same persistent map plus long-task activity: the window
+// closes after 700 ms with no long task ending and no real position change.
 const watchQuiet = page => page.evaluate(() => {
   const translate = element => (element.getAttribute('style') || '').match(/transform:\s*translate\([^)]+\)/)?.[0] ?? '';
-  let known = new Set([...document.querySelectorAll('.react-flow__node')].map(translate));
   let lastTasks = window.longTasks.length;
   let lastTs = performance.now();
   const started = performance.now();
@@ -158,8 +163,10 @@ const watchQuiet = page => page.evaluate(() => {
       const now = performance.now();
       let changed = false;
       for (const element of document.querySelectorAll('.react-flow__node')) {
+        const id = element.getAttribute('data-id');
         const value = translate(element);
-        if (!known.has(value)) { known.add(value); changed = true; }
+        if (window.__positions.has(id) && window.__positions.get(id) !== value) changed = true;
+        window.__positions.set(id, value);
       }
       const tasks = window.longTasks.length;
       if (changed || tasks !== lastTasks) { lastTasks = tasks; lastTs = now; }
