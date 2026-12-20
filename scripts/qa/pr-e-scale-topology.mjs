@@ -114,30 +114,28 @@ const zoomReflect = page => page.evaluate(() => {
   await page.mouse.wheel(0, -240);
   return await page.evaluate(() => window.__zoomWatch);
 });
-// Layout-change watcher over stable node identities: a change only counts when
-// a persisted element shows a style value that was never seen before, so
-// viewport re-renders (hidden/reshown nodes with unchanged positions) are
-// ignored while a real layout application is detected.
+// Layout-change watcher over a transform-set: a change only counts when a
+// rendered node shows a translate value that was not present before, so
+// viewport pans, zooms and fit re-renders cannot fake it while a real layout
+// application is detected.
 const armLayoutWatch = page => page.evaluate(() => {
-  const tracked = [...document.querySelectorAll('.react-flow__node')].slice(0, 40).map(element => element.getAttribute('data-id'));
-  const query = () => tracked.map(id => { const element = document.querySelector(`.react-flow__node[data-id="${id}"]`); return element ? element.getAttribute('style') : null; });
-  const known = new Set(query().filter(value => value !== null));
+  const translate = element => (element.getAttribute('style') || '').match(/transform:\s*translate\([^)]+\)/)?.[0] ?? '';
+  const known = new Set([...document.querySelectorAll('.react-flow__node')].map(translate));
   window.__layoutWatch = new Promise(resolve => {
     const tick = () => {
-      const current = query();
-      const fresh = current.some(value => value !== null && !known.has(value));
-      if (fresh) { for (const value of current) if (value !== null) known.add(value); return resolve(performance.now()); }
+      const fresh = [...document.querySelectorAll('.react-flow__node')].some(element => !known.has(translate(element)));
+      if (fresh) { return resolve(performance.now()); }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
-  return tracked.length;
+  return known.size;
 });
-// Quiet watcher on the same identities plus long-task activity: the window
-// closes after 700 ms with no long task ending and no new style values.
+// Quiet watcher on the same transform-set plus long-task activity: the window
+// closes after 700 ms with no long task ending and no new translate values.
 const watchQuiet = page => page.evaluate(() => {
-  const tracked = [...document.querySelectorAll('.react-flow__node')].slice(0, 40).map(element => element.getAttribute('data-id'));
-  let known = new Set(tracked.map(id => { const element = document.querySelector(`.react-flow__node[data-id="${id}"]`); return element ? element.getAttribute('style') : null; }).filter(value => value !== null));
+  const translate = element => (element.getAttribute('style') || '').match(/transform:\s*translate\([^)]+\)/)?.[0] ?? '';
+  let known = new Set([...document.querySelectorAll('.react-flow__node')].map(translate));
   let lastTasks = window.longTasks.length;
   let lastTs = performance.now();
   const started = performance.now();
@@ -145,10 +143,9 @@ const watchQuiet = page => page.evaluate(() => {
     const tick = () => {
       const now = performance.now();
       let changed = false;
-      for (const id of tracked) {
-        const element = document.querySelector(`.react-flow__node[data-id="${id}"]`);
-        const style = element ? element.getAttribute('style') : null;
-        if (style !== null && !known.has(style)) { known.add(style); changed = true; }
+      for (const element of document.querySelectorAll('.react-flow__node')) {
+        const value = translate(element);
+        if (!known.has(value)) { known.add(value); changed = true; }
       }
       const tasks = window.longTasks.length;
       if (changed || tasks !== lastTasks) { lastTasks = tasks; lastTs = now; }
