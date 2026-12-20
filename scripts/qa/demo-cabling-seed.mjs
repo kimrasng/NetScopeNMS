@@ -54,9 +54,12 @@ try {
   const rackBDetail = await call(`/api/racks/${rackB.id}`);
   let panel = rackBDetail.units.find(unit => unit.kind === "patch_panel" && unit.label === "QA-Demo-Panel-B");
   if (!panel) panel = await call(`/api/racks/${rackB.id}/units`, "POST", { kind: "patch_panel", label: "QA-Demo-Panel-B", startUnit: 10, heightUnits: 1, face: "both" });
-  // Reruns: the two demo panel ports already exist, so 409 keeps the setup idempotent.
-  const panelPortsResponse = await fetch(`${apiUrl}/api/racks/units/${panel.id}/patch-panel-ports`, { method: "POST", headers, body: JSON.stringify({ count: 2 }) });
-  if (panelPortsResponse.status !== 201 && panelPortsResponse.status !== 409) throw new Error(`patch panel ports failed: ${panelPortsResponse.status} ${await panelPortsResponse.text()}`);
+  // Create the two demo panel ports only when they are missing (rerun-safe).
+  const existingPanelPorts = (await call(`/api/cables/ports?rackUnitId=${panel.id}`)).data;
+  if (existingPanelPorts.length < 2) {
+    const panelPortsResponse = await fetch(`${apiUrl}/api/racks/units/${panel.id}/patch-panel-ports`, { method: "POST", headers, body: JSON.stringify({ count: 2 }) });
+    if (panelPortsResponse.status !== 201 && panelPortsResponse.status !== 409) throw new Error(`patch panel ports failed: ${panelPortsResponse.status} ${await panelPortsResponse.text()}`);
+  }
 
   // ─── Ports and cables ───────────────────────────────
   const portsOf = async query => (await call(`/api/cables/ports?${query}`)).data;

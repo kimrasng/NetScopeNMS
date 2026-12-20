@@ -110,7 +110,7 @@ test("a denied batch keeps every cable untouched and reports visibly", async ({ 
   const admin = await token(request, "qa-admin@example.test");
   await loginPage(page, request, "qa-admin@example.test");
   await openConnectionTab(page);
-  const fresh = await get<{ data: Array<{ id: string; labelId: string | null; notes: string | null }> }>(request, admin, "/api/cables?limit=200");
+  const fresh = await get<{ data: Array<{ id: string; labelId: string | null; notes: string | null; portAId: string; portBId: string; cableType: string | null }> }>(request, admin, "/api/cables?limit=200");
   const panelCable = fresh.data.find(item => item.labelId === "DEMO-P1");
   const coreCable = fresh.data.find(item => item.labelId === "DEMO-A1");
   expect(panelCable).toBeTruthy();
@@ -125,11 +125,15 @@ test("a denied batch keeps every cable untouched and reports visibly", async ({ 
   await dialog.getByLabel("Notes").fill("must never appear");
   await dialog.getByRole("button", { name: "Apply" }).click();
   await expect(dialog.getByText("Cable not found")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
   // The surviving cable did not change, and the selection is kept for a retry.
   const after = await get<{ data: Array<{ id: string; notes: string | null }> }>(request, admin, "/api/cables?limit=200");
   expect(after.data.find(item => item.id === coreCable!.id)?.notes).not.toBe("must never appear");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(dialog).toBeHidden();
+  // Restore the deleted panel cable so its patch-panel physical path stays
+  // available for the later topology tests.
+  const restored = await request.post(`${apiUrl}/api/cables`, { headers: { Authorization: `Bearer ${admin}`, "Content-Type": "application/json" }, data: { portAId: panelCable!.portAId, portBId: panelCable!.portBId, cableType: panelCable!.cableType ?? "Cat6a", labelId: "DEMO-P1" } });
+  expect(restored.status()).toBe(201);
 });
 
 test("restricted operator can memo in-scope cables and out-of-scope ids never leak", async ({ request }) => {
