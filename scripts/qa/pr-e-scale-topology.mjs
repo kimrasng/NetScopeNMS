@@ -78,8 +78,22 @@ const pageInit = () => {
   window.__marks = {};
   window.__zoomProbe = null;
   window.__applyStable = false;
+  window.__elkProbe = [];
   new PerformanceObserver(list => window.longTasks.push(...list.getEntries().map(entry => ({ start: entry.startTime, duration: entry.duration }))))
     .observe({ type: 'longtask', buffered: true });
+  // Passive worker probe: records what the layout worker is asked and when it
+  // answers, without touching application code.
+  const NativeWorker = window.Worker;
+  window.Worker = function (url, options) {
+    const worker = new NativeWorker(url, options);
+    const probe = { url: String(url), postedAt: null, pairs: null, children: null, respondedAt: null, positions: null, workerError: null, workerErrorMessage: null };
+    window.__elkProbe.push(probe);
+    const originalPostMessage = worker.postMessage.bind(worker);
+    worker.postMessage = message => { probe.postedAt = performance.now(); probe.pairs = message?.graph?.edges?.length ?? null; probe.children = message?.graph?.children?.length ?? null; return originalPostMessage(message); };
+    worker.addEventListener('message', event => { probe.respondedAt = performance.now(); probe.positions = event.data?.layout?.children?.length ?? null; probe.workerError = event.data?.error ?? null; });
+    worker.addEventListener('error', event => { probe.workerError = event.error?.name ?? 'error'; probe.workerErrorMessage = String(event.message ?? 'error event').slice(0, 200); });
+    return worker;
+  };
 };
 // Arms a zoom-reflection probe: returns a watcher promise on window that
 // resolves {delta, changedEarly, timeout} for one wheel on the canvas. The
@@ -314,13 +328,14 @@ try {
           const elkChunk = newChunks.find(chunk => chunk.hasElk);
           const transformAfter = await node.getAttribute('style');
           const renderedAfterApply = await renderedCounts(page);
+          const elkProbe = await page.evaluate(() => window.__elkProbe);
           assert.ok(transformAfter !== transformBefore, 'the large auto layout must move nodes');
           if (!baseMode) assert.ok(elkChunk, 'the ELK chunk must load only for the large auto layout');
           const calcTasks = classification?.longTasksDuringCalc ?? longTasks.slice().filter(entry => entry.duration > 50);
           const applyTasks = classification?.longTasksDuringApply ?? [];
           const postTasks = classification?.longTasksAfterQuiet ?? [];
           results.ELKLayout = { layoutMs: Math.round(layoutMs), fitClickDuringLayoutMs: Math.round(fitClickMs), mainThreadFrameProbesMs: probeValues.map(value => Number(value.toFixed(1))), longTasksOver50Ms: calcTasks.filter(entry => entry.duration > 50), elkChunkPath: elkChunk?.path ?? null, elkChunkKiB: elkChunk?.sizeKiB ?? null, newChunksAfterClick: newChunks.map(chunk => `${chunk.path} ${chunk.sizeKiB}KiB elk=${chunk.hasElk}`) };
-          results.resultApplication = { ...classification, quietMs, wheelReflectPreLayout: wheelPreLayout, wheelDuringApply, probesDuringApplyMs: probesDuringApply.map(value => Number(value.toFixed(1))), wheelReflectAfterQuiet: wheelAfterQuiet, probesAfterApplyMs: probesAfterApply.map(value => Number(value.toFixed(1))), fitClickPostStableMs: Math.round(fitClickPostStableMs), renderedNodesAfterApply: renderedAfterApply.nodes, renderedEdgesAfterApply: renderedAfterApply.edges, topologyRequests, elkChunkLoadedForLargeLayout: Boolean(elkChunk) };
+          results.resultApplication = { ...classification, quietMs, wheelReflectPreLayout: wheelPreLayout, wheelDuringApply, probesDuringApplyMs: probesDuringApply.map(value => Number(value.toFixed(1))), wheelReflectAfterQuiet: wheelAfterQuiet, probesAfterApplyMs: probesAfterApply.map(value => Number(value.toFixed(1))), fitClickPostStableMs: Math.round(fitClickPostStableMs), renderedNodesAfterApply: renderedAfterApply.nodes, renderedEdgesAfterApply: renderedAfterApply.edges, topologyRequests, elkChunkLoadedForLargeLayout: Boolean(elkChunk), elkProbe };
           await save();
           console.log(`layout to first node move: ${layoutMs.toFixed(0)}ms; fit click during calc: ${fitClickMs.toFixed(0)}ms; calc-frame probes [${probeValues.map(value => Math.round(value)).join(', ')}]ms`);
           console.log(`apply window: long tasks during calc(${(calcTasks.map(entry => Math.round(entry.duration))).join(', ') || 'none'}) during apply(${(applyTasks.map(entry => Math.round(entry.duration))).join(', ') || 'none'}) after quiet(${(postTasks.map(entry => Math.round(entry.duration))).join(', ') || 'none'}); wheel reflect pre ${wheelPreLayout?.delta ?? (wheelPreLayout?.changedEarly ? 'changedEarly' : 'timeout')}ms, during apply ${wheelDuringApply?.delta ?? (wheelDuringApply?.changedEarly ? 'changedEarly' : 'timeout')}ms, after quiet ${wheelAfterQuiet?.delta ?? (wheelAfterQuiet?.changedEarly ? 'changedEarly' : 'timeout')}ms; apply probes [${probesDuringApply.map(value => Math.round(value)).join(', ')}]ms; quiet ${quietMs}ms`);
