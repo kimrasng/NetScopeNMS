@@ -60,6 +60,9 @@ services:
       SNMP_TRAP_COMMUNITY: public
       DISCOVERY_ENABLED: "true"
       DISCOVERY_INTERVAL: "3600"
+      # The cabling scenario generates suggestions manually; periodic auto generation would
+      # interleave random runs between its steps and flip the latest-run assertions.
+      CABLE_SUGGESTIONS_AUTO: "false"
       TEST_API_URL: http://127.0.0.1:4000
       TEST_DATABASE_URL: postgresql://netpulse:qa-local-only@127.0.0.1:15432/netpulse_qa
       TEST_REDIS_URL: redis://127.0.0.1:16379

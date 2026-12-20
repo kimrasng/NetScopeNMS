@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T11:16:31.594Z",
+  "generatedAt": "2026-12-20T11:38:40.581Z",
   "passed": 40,
   "failed": 0,
   "summary": {
@@ -94,7 +94,7 @@
       "detail": {
         "state": "completed",
         "result": {
-          "sourceDeviceId": "874a6ab3-4059-48a8-bcf4-add36d019d9c",
+          "sourceDeviceId": "8ff83fdd-a0e2-4a5d-a69e-a837eb35de08",
           "sourceDeviceName": "QA-Cabling-A",
           "neighborsFound": [
             {
@@ -132,7 +132,7 @@
       "detail": {
         "state": "completed",
         "result": {
-          "sourceDeviceId": "be65ac3e-1875-4ec2-b921-8035388258a9",
+          "sourceDeviceId": "93697902-342c-48e0-b72e-8c4b4f6ebb8d",
           "sourceDeviceName": "QA-Cabling-B",
           "neighborsFound": [
             {
@@ -172,7 +172,7 @@
       "detail": {
         "state": "completed",
         "result": {
-          "sourceDeviceId": "7c914dd2-9d77-4628-8f4d-aad2ff7e462c",
+          "sourceDeviceId": "f14f948f-02c6-4a5f-97a0-01af07daf8f7",
           "sourceDeviceName": "QA-Cabling-C",
           "neighborsFound": [
             {
@@ -316,11 +316,11 @@
       "detail": {
         "unresolved": [
           {
-            "edgeId": "9b3b5599-fda4-4425-b8ae-76e07113c302",
+            "edgeId": "884d7fba-d973-46d2-912d-4f296c92b8a4",
             "reason": "local_port_unknown",
             "inferred": false,
-            "sourceDeviceId": "7c914dd2-9d77-4628-8f4d-aad2ff7e462c",
-            "targetDeviceId": "874a6ab3-4059-48a8-bcf4-add36d019d9c",
+            "sourceDeviceId": "f14f948f-02c6-4a5f-97a0-01af07daf8f7",
+            "targetDeviceId": "8ff83fdd-a0e2-4a5d-a69e-a837eb35de08",
             "sourceDeviceName": "QA-Cabling-C",
             "targetDeviceName": "QA-Cabling-A",
             "localPort": null,
@@ -369,7 +369,7 @@
       "name": "Generation counts include these suggestions",
       "passed": true,
       "detail": {
-        "edges": 8,
+        "edges": 6,
         "created": 4,
         "removed": 0
       }
@@ -378,24 +378,7 @@
       "name": "No conflicts reported for lab edges",
       "passed": true,
       "detail": {
-        "conflicts": [
-          {
-            "edgeId": "98277cca-9e97-4ce2-8998-25bf9fcb2271",
-            "reason": "port_in_use",
-            "inferred": false,
-            "sourceDeviceId": "a04f8fbc-b6f5-459d-9a3c-7c6e3177c111",
-            "targetDeviceId": "a59022e7-850d-4020-9d05-02ca984acf7e",
-            "sourceDeviceName": "QA-Scope-In-2",
-            "targetDeviceName": "QA-Scope-In-1",
-            "localPort": "Gi2",
-            "remotePort": "Gi3",
-            "portAId": "e2cf8baa-9b48-467b-91e7-82bac18e2e1e",
-            "portBId": "6b5ce200-476a-4986-9953-e83b293d0ef4",
-            "conflictingCableId": "2044962e-f909-4296-9509-a9f12857918c",
-            "conflictingPeer": "QA-Scope-Out-1 · Gi2",
-            "conflictingPeerDeviceId": "436fc168-6f8a-486b-9df4-f9ca4fa97374"
-          }
-        ]
+        "conflicts": []
       }
     },
     {
@@ -403,7 +386,7 @@
       "passed": true,
       "detail": {
         "stored": {
-          "edges": 8,
+          "edges": 6,
           "created": 4,
           "removed": 0
         }
@@ -415,9 +398,9 @@
       "detail": {
         "status": 200,
         "cable": {
-          "id": "498945b9-eea5-40e3-8989-c29e49760f9c",
-          "portAId": "73fc4ddf-d729-4ce3-a041-f9562aa51579",
-          "portBId": "e14baf94-bff6-4256-8cc3-e9a682e7bb7d",
+          "id": "ad3f7f63-86a9-447d-804a-9f8ceefdb63e",
+          "portAId": "684e2b79-a386-4d54-9885-4a51bf0a1b39",
+          "portBId": "46c82174-d402-44b3-bfd6-073bd6476c33",
           "status": "confirmed",
           "source": "lldp",
           "cableType": null,
@@ -425,8 +408,8 @@
           "color": null,
           "labelId": null,
           "notes": null,
-          "createdAt": "2026-12-20T11:16:31.436Z",
-          "updatedAt": "2026-12-20T11:16:31.469Z"
+          "createdAt": "2026-12-20T11:37:50.235Z",
+          "updatedAt": "2026-12-20T11:37:50.313Z"
         }
       }
     },
@@ -449,24 +432,7 @@
       "name": "Re-run has no conflicts for lab edges",
       "passed": true,
       "detail": {
-        "conflicts": [
-          {
-            "edgeId": "98277cca-9e97-4ce2-8998-25bf9fcb2271",
-            "reason": "port_in_use",
-            "inferred": false,
-            "sourceDeviceId": "a04f8fbc-b6f5-459d-9a3c-7c6e3177c111",
-            "targetDeviceId": "a59022e7-850d-4020-9d05-02ca984acf7e",
-            "sourceDeviceName": "QA-Scope-In-2",
-            "targetDeviceName": "QA-Scope-In-1",
-            "localPort": "Gi2",
-            "remotePort": "Gi3",
-            "portAId": "e2cf8baa-9b48-467b-91e7-82bac18e2e1e",
-            "portBId": "6b5ce200-476a-4986-9953-e83b293d0ef4",
-            "conflictingCableId": "2044962e-f909-4296-9509-a9f12857918c",
-            "conflictingPeer": "QA-Scope-Out-1 · Gi2",
-            "conflictingPeerDeviceId": "436fc168-6f8a-486b-9df4-f9ca4fa97374"
-          }
-        ]
+        "conflicts": []
       }
     },
     {
@@ -475,11 +441,11 @@
       "detail": {
         "unmatched": [
           {
-            "edgeId": "9b3b5599-fda4-4425-b8ae-76e07113c302",
+            "edgeId": "884d7fba-d973-46d2-912d-4f296c92b8a4",
             "reason": "local_port_unknown",
             "inferred": false,
-            "sourceDeviceId": "7c914dd2-9d77-4628-8f4d-aad2ff7e462c",
-            "targetDeviceId": "874a6ab3-4059-48a8-bcf4-add36d019d9c",
+            "sourceDeviceId": "f14f948f-02c6-4a5f-97a0-01af07daf8f7",
+            "targetDeviceId": "8ff83fdd-a0e2-4a5d-a69e-a837eb35de08",
             "sourceDeviceName": "QA-Cabling-C",
             "targetDeviceName": "QA-Cabling-A",
             "localPort": null,
@@ -508,12 +474,12 @@
       "passed": true,
       "detail": {
         "latest": {
-          "id": "336372f1-1488-4baf-9b42-d114d1e6c898",
+          "id": "33e71b15-8993-4b4a-a818-3e271626d5b0",
           "trigger": "manual",
-          "edges": 8,
+          "edges": 6,
           "created": 0
         },
-        "runId": "336372f1-1488-4baf-9b42-d114d1e6c898"
+        "runId": "33e71b15-8993-4b4a-a818-3e271626d5b0"
       }
     }
   ]
