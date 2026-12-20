@@ -50,6 +50,18 @@ describe("rackGroupLayout", () => {
     expect(laterX).toBe(true);
   });
 
+  it("flows unplaced devices through a compact grid instead of one endless column", () => {
+    const unplaced = Array.from({ length: 9 }, (_, index) => device(`free-${index}`));
+    const layout = rackGroupLayout(unplaced, []);
+    const yValues = [...layout.positions.values()].map(position => position.y);
+    expect(new Set(yValues).size).toBe(3); // ceil(9 / 4) rows
+    const firstRow = unplaced.slice(0, 4).map(entry => layout.positions.get(entry.id)!.y);
+    expect(new Set(firstRow).size).toBe(1);
+    const secondRow = unplaced.slice(4, 8).map(entry => layout.positions.get(entry.id)!.y);
+    expect(secondRow[0]).toBe(firstRow[0] + RACK_NODE_SPACING);
+    expect(layout.unplacedGroup?.deviceCount).toBe(9);
+  });
+
   it("handles placements that cover none or all of the nodes", () => {
     const layout = rackGroupLayout(["only-free"].map(device), []);
     expect(layout.groups).toEqual([]);

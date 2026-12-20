@@ -20,6 +20,9 @@ export const RACK_NODE_SPACING = 110;
 export const RACK_ROW_SPACING = 80;
 export const RACK_COLUMNS_PER_ROW = 6;
 export const UNPLACED_GROUP_ID = "__unplaced__";
+// Unplaced devices flow in a compact grid instead of one endless column, so
+// the arrangement still fits the viewport at the topology minimum zoom.
+export const UNPLACED_COLUMNS = 4;
 
 export function rackGroupLayout(
   devices: ReadonlyArray<{ id: string }>,
@@ -65,7 +68,9 @@ export function rackGroupLayout(
       rowStartY += rowMaxHeight * RACK_NODE_SPACING + RACK_ROW_SPACING;
     }
     const x = (index % columnsPerRow) * RACK_COLUMN_SPACING;
-    unplaced.forEach((id, row) => positions.set(id, { x, y: rowStartY + row * RACK_NODE_SPACING }));
+    unplaced.forEach((id, position) => {
+      positions.set(id, { x: x + (position % UNPLACED_COLUMNS) * RACK_COLUMN_SPACING, y: rowStartY + Math.floor(position / UNPLACED_COLUMNS) * RACK_NODE_SPACING });
+    });
     unplacedGroup = { rackId: UNPLACED_GROUP_ID, name: UNPLACED_GROUP_ID, x, y: rowStartY, deviceCount: unplaced.length, deviceIds: unplaced };
   }
   return { positions, groups, unplacedGroup, unplacedIds: unplaced };
