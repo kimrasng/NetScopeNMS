@@ -77,16 +77,16 @@ try {
     { key: "sw2-panel", portAId: pSw2.get("Gi1/0/2"), portBId: pp.get("1F"), cableType: "Cat6a", lengthMeters: 2, labelId: "DEMO-P1" },
     { key: "panel-unplaced", portAId: pp.get("1R"), portBId: pUnplaced.get("Gi0/1"), cableType: "Cat5e", lengthMeters: 5 },
   ];
-  const listCables = async () => (await call("/api/cables?limit=200")).data.data;
+  const listCables = async () => (await call("/api/cables?limit=200")).data;
   const cableIds = {};
   for (const plan of plannedCables) {
     const current = await listCables();
     const existing = current.find(cable => (cable.portAId === plan.portAId && cable.portBId === plan.portBId) || (cable.portAId === plan.portBId && cable.portBId === plan.portAId));
-    const created = existing ?? (await call("/api/cables", "POST", { ...plan }));
-    if (!existing) {
-      // A promoted suggestion carries none of the descriptive fields; patch them once.
-      await call(`/api/cables/${created.id}`, "PUT", { cableType: plan.cableType, lengthMeters: plan.lengthMeters, color: plan.color ?? null, labelId: plan.labelId ?? null, notes: plan.notes ?? null });
-    }
+    if (existing) { cableIds[plan.key] = existing.id; continue; }
+    const { key, ...payload } = plan;
+    const created = await call("/api/cables", "POST", payload);
+    // A promoted suggestion carries none of the descriptive fields; patch them once.
+    await call(`/api/cables/${created.id}`, "PUT", { cableType: plan.cableType, lengthMeters: plan.lengthMeters, color: plan.color ?? null, labelId: plan.labelId ?? null, notes: plan.notes ?? null });
     cableIds[plan.key] = created.id;
   }
 
